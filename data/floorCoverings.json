@@ -1,0 +1,13 @@
+{
+  "$comment": "Floor coverings. price is per full 1x1 tile (a quarter-tile costs price/4). pattern: solid | plank | checker | tile | stone.",
+  "coverings": [
+    { "id": "floor-pine", "name": "Pine planks", "price": 12, "color": "#c99a5f", "alt": "#b78849", "pattern": "plank", "rooms": ["lobby", "dining", "guest"] },
+    { "id": "floor-oak", "name": "Dark oak", "price": 18, "color": "#8b5e3a", "alt": "#7a5031", "pattern": "plank", "rooms": ["lobby", "dining", "bar"] },
+    { "id": "floor-slate", "name": "Slate tile", "price": 22, "color": "#5f6670", "alt": "#545a63", "pattern": "stone", "rooms": ["lobby", "restroom", "spa"] },
+    { "id": "floor-terracotta", "name": "Terracotta tile", "price": 16, "color": "#c2704a", "alt": "#b5653f", "pattern": "tile", "rooms": ["kitchen", "dining"] },
+    { "id": "floor-checker", "name": "Checkerboard tile", "price": 14, "color": "#f1ede4", "alt": "#2f3136", "pattern": "checker", "rooms": ["kitchen", "restroom"] },
+    { "id": "floor-carpet-red", "name": "Alpine red carpet", "price": 10, "color": "#9c2f2f", "alt": "#932b2b", "pattern": "solid", "rooms": ["guest", "lobby"] },
+    { "id": "floor-rubber", "name": "Boot-safe rubber mat", "price": 9, "color": "#2b2d30", "alt": "#34373b", "pattern": "tile", "rooms": ["locker", "rental"] },
+    { "id": "floor-pavers", "name": "Stone pavers", "price": 15, "color": "#b9b2a6", "alt": "#a7a094", "pattern": "stone", "rooms": ["outdoor"] }
+  ]
+}

@@ -2,7 +2,7 @@
 
 Title: **Alexa Ridge** (named for Gianna's wife Alexa); the player's resort is "Alexa Ridge" and its base village "Alexa Ridge Village". This is an original ski-resort tycoon and village builder. The mountain and the base village are both player-built, and the building mode, modeled on the Build and Buy modes of The Sims 2, is the heart of the game. No real resort names, trademarks or copied assets are used: everything is original and generated as low-poly geometry in code.
 
-Status: **design v1. Questions answered (section 12); waiting for approval to start M1.**
+Status: **M1 complete (tag `m1`). Waiting for Gianna's go-ahead to start M2.**
 
 ---
 
