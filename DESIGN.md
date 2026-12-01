@@ -1,8 +1,8 @@
 # Ski Resort Tycoon: Design Document
 
-Working title: **Alpenglow Village** (placeholder, to be decided). This is an original ski-resort tycoon and village builder. The mountain and the base village are both player-built, and the building mode, modeled on the Build and Buy modes of The Sims 2, is the heart of the game. No real resort names, trademarks or copied assets are used: everything is original and generated as low-poly geometry in code.
+Title: **Alexa Ridge** (named for Gianna's wife Alexa); the player's resort is "Alexa Ridge" and its base village "Alexa Ridge Village". This is an original ski-resort tycoon and village builder. The mountain and the base village are both player-built, and the building mode, modeled on the Build and Buy modes of The Sims 2, is the heart of the game. No real resort names, trademarks or copied assets are used: everything is original and generated as low-poly geometry in code.
 
-Status: **design draft, not yet approved**. No code exists until Gianna answers the open questions (section 12) and approves this design.
+Status: **design v1. Questions answered (section 12); waiting for approval to start M1.**
 
 ---
 
@@ -28,7 +28,7 @@ Status: **design draft, not yet approved**. No code exists until Gianna answers 
 |---|---|---|
 | Language/build | TypeScript (strict) + Vite | As requested; fast HMR |
 | 3D | Three.js | As requested; `InstancedMesh` + merged chunk geometry for performance |
-| UI panels | **Proposal: Preact (3 KB) + plain CSS** (alternative: hand-written DOM) | Catalogs, tabs, info panels and reports are a lot of UI. Preact keeps it manageable and stays tiny. *Needs your OK (Q5).* |
+| UI panels | Preact (3 KB) + plain CSS | Approved by Gianna. Catalogs, tabs, info panels and reports are a lot of UI. |
 | State | Plain TS world model + command pattern | Undo/redo, save/load and testing all fall out of it |
 | Tests | Vitest (core logic), Playwright (smoke) | As requested |
 | Save | `localStorage` (autosave + 3 slots) + JSON export/import | As requested; versioned with migrations |
@@ -320,15 +320,12 @@ A daily ledger tracks:
 
 ---
 
-## 12. Open questions for Gianna
-Asked in Discord; the answers get recorded here.
-1. Where the code lives and how you play-test.
-2. Visual style and camera feel.
-3. Map scale: one village with lots, or a bigger multi-area map.
-4. Game title.
-5. Whether to use Preact for UI panels vs hand-written DOM.
-
----
+## 12. Decisions (answered by Gianna)
+1. **Code and play-testing:** private GitHub repo `geeg303/alexa-ridge`. The box serves the latest build on the LAN at **http://192.168.1.242:5180**, from a small static web container that serves `dist/`. It gets a Homepage tile on both dashboards and an Uptime Kuma check. Each milestone is rebuilt and redeployed there.
+2. **Look and camera:** flat-shaded low-poly with warm alpine colors. Sims 2-style camera: orbit and zoom, with Q/E rotating in 90° steps.
+3. **Map scale:** one village map of about 40 lots at the base of one big mountain (sections 4.1 and 9).
+4. **Title:** *Alexa Ridge*.
+5. **UI:** Preact approved.
 
 ## 13. Milestones
 Each milestone ends running, with tests passing and a commit, plus a short summary and play-test steps. Then it waits for your go-ahead.
