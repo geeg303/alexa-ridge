@@ -13,6 +13,8 @@ export const Q = { N: 0, E: 1, S: 2, W: 3 } as const;
 export type Quarter = 0 | 1 | 2 | 3;
 
 export const LEVEL_HEIGHT = 3; // m per story
+export const MIN_LEVEL = -1; // basement
+export const MAX_LEVEL = 4;
 export const HALF_WALL_HEIGHT = 1;
 
 export function gp(x: number, y: number): GP {

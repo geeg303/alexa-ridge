@@ -44,7 +44,7 @@ test("load, build a room, place a door and window, undo/redo", async ({ page }) 
   let c = await count(page);
   expect(c.walls).toBe(20);
   expect(c.floors).toBe(24 * 4);
-  await expect(page.getByText("1 room on this lot")).toBeVisible();
+  await expect(page.getByText("Ground floor: 1 room")).toBeVisible();
 
   // door in the south wall (y0+4), window in the east wall (x0+6); aim at 1.2 m up the wall
   await page.getByTestId("tool-door").click();

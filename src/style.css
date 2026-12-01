@@ -59,3 +59,17 @@ button.primary { background: var(--gold); border-color: #d29a2a; font-weight: 60
 .preview.bad { color: #ffb4ad; }
 .toast { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); background: rgba(42,36,32,.92); color: var(--cream);
   padding: 8px 16px; border-radius: 999px; font-size: 14px; }
+
+/* M2 */
+.levels { display: flex; align-items: center; gap: 4px; background: rgba(0,0,0,.22); border-radius: 999px; padding: 2px 4px; }
+.levels .lvl { min-width: 96px; text-align: center; font-weight: 600; font-size: 14px; }
+.levels button { padding: 2px 8px; border-radius: 999px; }
+.card { cursor: pointer; border: 1px solid #d8cbb6; background: var(--cream); }
+div.card:hover { background: #fff; border-color: var(--gold); }
+.card .dots { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
+.card .dot { width: 14px; height: 14px; border-radius: 50%; border: 3px solid #999; cursor: pointer; box-sizing: border-box; }
+.card .dot.on { outline: 2px solid var(--wood-d); outline-offset: 1px; }
+.hintrow { flex-wrap: wrap; }
+.hintrow .seg button { padding: 3px 8px; }
+.tabs { flex-wrap: wrap; }
+.tabs button { padding: 4px 8px; }

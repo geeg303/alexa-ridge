@@ -1,0 +1,19 @@
+{
+  "$comment": "Roofs. types are fixed shapes (render/roofs.ts); materials are data. price per m2 of roof footprint (incl. eaves). pattern: rows (shingles/slate/shake) | seams (standing-seam metal) | plain.",
+  "types": [
+    { "id": "gable", "name": "Gable", "defaultPitch": 35 },
+    { "id": "hip", "name": "Hip", "defaultPitch": 30 },
+    { "id": "mansard", "name": "Mansard", "defaultPitch": 25 },
+    { "id": "aframe", "name": "A-frame", "defaultPitch": 60 },
+    { "id": "shed", "name": "Shed", "defaultPitch": 18 },
+    { "id": "flat", "name": "Flat", "defaultPitch": 0 }
+  ],
+  "materials": [
+    { "id": "roof-shingle", "name": "Asphalt shingle", "price": 9, "pattern": "rows", "swatches": [{ "name": "Charcoal", "color": "#4a4b4f", "alt": "#3d3e42" }, { "name": "Brown", "color": "#6b4f3a", "alt": "#5b4231" }, { "name": "Forest", "color": "#3c5a45", "alt": "#324c3a" }] },
+    { "id": "roof-slate", "name": "Slate", "price": 22, "pattern": "rows", "swatches": [{ "name": "Blue-grey", "color": "#56606b", "alt": "#48515b" }, { "name": "Purple", "color": "#5d5262", "alt": "#4e4453" }] },
+    { "id": "roof-metal", "name": "Standing-seam metal", "price": 16, "pattern": "seams", "swatches": [{ "name": "Barn red", "color": "#8e2f2a", "alt": "#7a2823" }, { "name": "Forest green", "color": "#2f5a3c", "alt": "#284d33" }, { "name": "Charcoal", "color": "#3a3d42", "alt": "#303338" }, { "name": "Copper", "color": "#b8703f", "alt": "#a26034" }] },
+    { "id": "roof-shake", "name": "Cedar shake", "price": 18, "pattern": "rows", "swatches": [{ "name": "Cedar", "color": "#9a6a42", "alt": "#855a37" }, { "name": "Silvered", "color": "#8f8a82", "alt": "#7c776f" }] },
+    { "id": "roof-snow", "name": "Snow-dusted shingle", "price": 9, "pattern": "snow", "swatches": [{ "name": "Charcoal + snow", "color": "#f5f8fc", "alt": "#4a4b4f" }, { "name": "Red metal + snow", "color": "#f5f8fc", "alt": "#8e2f2a" }] },
+    { "id": "roof-tarpaper", "name": "Flat-roof membrane", "price": 6, "pattern": "plain", "swatches": [{ "name": "Grey", "color": "#7c7e81", "alt": "#6e7073" }, { "name": "White", "color": "#e7e8e6", "alt": "#d6d7d5" }] }
+  ]
+}

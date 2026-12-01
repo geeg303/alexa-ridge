@@ -1,7 +1,8 @@
 // Village terrain (heightmap on grid points) and lot layout.
 import { fbm, mulberry32 } from "./rng";
 
-export const GROUND = { snow: 0, packed: 1, street: 2, gravel: 3 } as const;
+/** Ground cover index into data/ground.json (append-only). */
+export const GROUND = { snow: 0, packed: 1, street: 2, gravel: 3, stone: 4, grass: 5, dirt: 6 } as const;
 
 export interface Lot {
   id: number;
@@ -12,6 +13,7 @@ export interface Lot {
   price: number;
   owned: boolean;
   height: number; // flattened building base height (m)
+  foundation: number; // extra height of the ground floor above the lot (0 = none)
   name: string;
 }
 
@@ -72,7 +74,7 @@ export function generateLots(size: number, seed: number): Lot[] {
     while (true) {
       const w = widths[Math.floor(rnd() * widths.length)];
       if (x + w > size - 24) break;
-      lots.push({ id, x, y, w, h, price: 0, owned: false, height: 0, name: "" });
+      lots.push({ id, x, y, w, h, price: 0, owned: false, height: 0, foundation: 0, name: "" });
       id++;
       x += w + street;
     }

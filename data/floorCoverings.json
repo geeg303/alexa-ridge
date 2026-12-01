@@ -1,13 +1,29 @@
 {
-  "$comment": "Floor coverings. price is per full 1x1 tile (a quarter-tile costs price/4). pattern: solid | plank | checker | tile | stone.",
+  "$comment": "Floor coverings. price is per full 1x1 tile (a quarter-tile costs price/4). pattern: solid | plank | checker | tile | stone | herring. swatches: optional extra colour variants (swatch 0 = color/alt).",
   "coverings": [
-    { "id": "floor-pine", "name": "Pine planks", "price": 12, "color": "#c99a5f", "alt": "#b78849", "pattern": "plank", "rooms": ["lobby", "dining", "guest"] },
-    { "id": "floor-oak", "name": "Dark oak", "price": 18, "color": "#8b5e3a", "alt": "#7a5031", "pattern": "plank", "rooms": ["lobby", "dining", "bar"] },
-    { "id": "floor-slate", "name": "Slate tile", "price": 22, "color": "#5f6670", "alt": "#545a63", "pattern": "stone", "rooms": ["lobby", "restroom", "spa"] },
+    { "id": "floor-pine", "name": "Pine planks", "price": 12, "color": "#c99a5f", "alt": "#b78849", "pattern": "plank", "rooms": ["lobby", "dining", "guest"], "swatches": [{ "color": "#e0c9a2", "alt": "#d0b78e" }, { "color": "#a8713f", "alt": "#956234" }] },
+    { "id": "floor-oak", "name": "Dark oak", "price": 18, "color": "#8b5e3a", "alt": "#7a5031", "pattern": "plank", "rooms": ["lobby", "dining", "bar"], "swatches": [{ "color": "#5e3c25", "alt": "#4f321e" }] },
+    { "id": "floor-slate", "name": "Slate tile", "price": 22, "color": "#5f6670", "alt": "#545a63", "pattern": "stone", "rooms": ["lobby", "restroom", "spa"], "swatches": [{ "color": "#7a6a5c", "alt": "#6c5d50" }] },
     { "id": "floor-terracotta", "name": "Terracotta tile", "price": 16, "color": "#c2704a", "alt": "#b5653f", "pattern": "tile", "rooms": ["kitchen", "dining"] },
-    { "id": "floor-checker", "name": "Checkerboard tile", "price": 14, "color": "#f1ede4", "alt": "#2f3136", "pattern": "checker", "rooms": ["kitchen", "restroom"] },
+    { "id": "floor-checker", "name": "Checkerboard tile", "price": 14, "color": "#f1ede4", "alt": "#2f3136", "pattern": "checker", "rooms": ["kitchen", "restroom"], "swatches": [{ "color": "#f1ede4", "alt": "#9b2f2a" }, { "color": "#f1ede4", "alt": "#2f5a3c" }] },
     { "id": "floor-carpet-red", "name": "Alpine red carpet", "price": 10, "color": "#9c2f2f", "alt": "#932b2b", "pattern": "solid", "rooms": ["guest", "lobby"] },
-    { "id": "floor-rubber", "name": "Boot-safe rubber mat", "price": 9, "color": "#2b2d30", "alt": "#34373b", "pattern": "tile", "rooms": ["locker", "rental"] },
-    { "id": "floor-pavers", "name": "Stone pavers", "price": 15, "color": "#b9b2a6", "alt": "#a7a094", "pattern": "stone", "rooms": ["outdoor"] }
+    { "id": "floor-rubber", "name": "Boot-safe rubber mat", "price": 9, "color": "#2b2d30", "alt": "#34373b", "pattern": "tile", "rooms": ["locker", "rental"], "swatches": [{ "color": "#5a2d2d", "alt": "#663434" }] },
+    { "id": "floor-pavers", "name": "Stone pavers", "price": 15, "color": "#b9b2a6", "alt": "#a7a094", "pattern": "stone", "rooms": ["outdoor"] },
+    { "id": "floor-maple", "name": "Maple strip", "price": 20, "color": "#e2c494", "alt": "#d6b684", "pattern": "plank", "rooms": ["lobby", "spa"] },
+    { "id": "floor-walnut", "name": "Walnut herringbone", "price": 28, "color": "#5f3d26", "alt": "#734b31", "pattern": "herring", "rooms": ["lobby", "dining", "bar"] },
+    { "id": "floor-barnwood", "name": "Reclaimed barn wood", "price": 19, "color": "#8a7462", "alt": "#6f5c4c", "pattern": "plank", "rooms": ["bar", "dining"] },
+    { "id": "floor-marble", "name": "Carrara marble", "price": 40, "color": "#f2f0ec", "alt": "#dcd9d3", "pattern": "stone", "rooms": ["lobby", "spa", "restroom"], "swatches": [{ "color": "#2a2a2c", "alt": "#3a3a3d" }] },
+    { "id": "floor-whitetile", "name": "White square tile", "price": 13, "color": "#f5f4f0", "alt": "#e3e1db", "pattern": "tile", "rooms": ["kitchen", "restroom"] },
+    { "id": "floor-hextile", "name": "Hex tile", "price": 17, "color": "#e9e5dc", "alt": "#3f6e5a", "pattern": "herring", "rooms": ["restroom", "spa"] },
+    { "id": "floor-cobble", "name": "Cobblestone", "price": 14, "color": "#8f8a82", "alt": "#76716a", "pattern": "stone", "rooms": ["outdoor"] },
+    { "id": "floor-flagstone", "name": "Flagstone", "price": 18, "color": "#b59d82", "alt": "#9c8670", "pattern": "stone", "rooms": ["outdoor", "lobby"] },
+    { "id": "floor-sisal", "name": "Sisal carpet", "price": 11, "color": "#cdb892", "alt": "#c2ac86", "pattern": "solid", "rooms": ["guest", "lobby"] },
+    { "id": "floor-plaid", "name": "Plaid carpet", "price": 13, "color": "#2f5a3c", "alt": "#7a2a2a", "pattern": "checker", "rooms": ["guest", "bar"] },
+    { "id": "floor-carpet-blue", "name": "Glacier blue carpet", "price": 10, "color": "#5a7a9c", "alt": "#557494", "pattern": "solid", "rooms": ["guest"] },
+    { "id": "floor-penny", "name": "Penny tile", "price": 16, "color": "#e7e3da", "alt": "#cfcac0", "pattern": "tile", "rooms": ["restroom", "spa"] },
+    { "id": "floor-concrete", "name": "Polished concrete", "price": 8, "color": "#a6a6a3", "alt": "#9c9c99", "pattern": "solid", "rooms": ["storage", "staff", "rental"] },
+    { "id": "floor-deck", "name": "Cedar decking", "price": 14, "color": "#a8703f", "alt": "#935f33", "pattern": "plank", "rooms": ["outdoor"], "swatches": [{ "color": "#8c8780", "alt": "#7a756e" }] },
+    { "id": "floor-heated", "name": "Heated stone (snow-melt)", "price": 35, "color": "#c9c3b8", "alt": "#b9b2a5", "pattern": "stone", "rooms": ["outdoor", "lobby"] },
+    { "id": "floor-teak", "name": "Spa teak slats", "price": 24, "color": "#9a6436", "alt": "#80522b", "pattern": "plank", "rooms": ["spa"] }
   ]
 }

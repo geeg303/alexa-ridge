@@ -10,7 +10,11 @@ export interface Wall {
   b: GP;
   style: string; // wall style id (data/wallStyles.json)
   kind: WallKind;
+  /** Per-side wall covering refs ("id@swatch"); missing = the style's default cover. pos/neg as in wallSides(). */
+  cover?: { pos?: string; neg?: string };
 }
+
+export type Side = "pos" | "neg";
 
 /** A door or window occupying `segs` consecutive collinear full-wall segments. */
 export interface Opening {

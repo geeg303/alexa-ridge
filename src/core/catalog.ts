@@ -2,6 +2,10 @@
 import wallData from "../../data/wallStyles.json";
 import floorData from "../../data/floorCoverings.json";
 import openingData from "../../data/openings.json";
+import coverData from "../../data/wallCoverings.json";
+import roofData from "../../data/roofs.json";
+import stairData from "../../data/stairs.json";
+import groundData from "../../data/ground.json";
 
 export type WallKind = "full" | "half" | "fence";
 
@@ -12,17 +16,40 @@ export interface WallStyle {
   price: number;
   color: string;
   trim: string;
-  fence?: "picket" | "rail" | "bars";
+  fence?: "picket" | "rail" | "bars" | "glass";
+  cover?: string; // default covering ref for both sides
 }
 
+export interface Swatch {
+  name?: string;
+  color: string;
+  alt: string;
+  trim?: string;
+}
+
+export type FloorPattern = "solid" | "plank" | "checker" | "tile" | "stone" | "herring";
 export interface FloorCovering {
   id: string;
   name: string;
   price: number; // per full tile
   color: string;
   alt: string;
-  pattern: "solid" | "plank" | "checker" | "tile" | "stone";
+  pattern: FloorPattern;
   rooms: string[];
+  swatches?: Swatch[]; // extra variants; swatch 0 = color/alt
+}
+
+export const WALL_PATTERNS = [
+  "plain", "painted", "halftimber", "log", "plank-v", "plank-h", "shingle", "stone", "ledger", "brick", "tile", "mosaic",
+  "stripe", "damask", "plaid", "wainscot", "batten", "speckle",
+] as const;
+export type WallPattern = (typeof WALL_PATTERNS)[number];
+export interface WallCovering {
+  id: string;
+  name: string;
+  price: number; // per side per 1 m segment
+  pattern: WallPattern;
+  swatches: Swatch[];
 }
 
 export type Prim =
@@ -41,20 +68,87 @@ export interface OpeningDef {
   model: Prim[];
 }
 
-export interface Catalog {
+export type RoofTypeId = "gable" | "hip" | "mansard" | "aframe" | "shed" | "flat";
+export interface RoofType {
+  id: RoofTypeId;
+  name: string;
+  defaultPitch: number;
+}
+export interface RoofMaterial {
+  id: string;
+  name: string;
+  price: number; // per m^2 footprint
+  pattern: "rows" | "seams" | "snow" | "plain";
+  swatches: Swatch[];
+}
+
+export interface StairDef {
+  id: string;
+  name: string;
+  kind: "straight" | "spiral" | "elevator";
+  price: number;
+  footprint: [number, number]; // [width, run length] in tiles
+  cutTiles: number;
+  colors: { tread: string; stringer: string; rail: string };
+}
+
+export interface GroundDef {
+  id: string;
+  name: string;
+  color: string;
+  alt: string;
+  price: number;
+}
+
+export interface CatalogData {
   wallStyles: WallStyle[];
   floors: FloorCovering[];
   openings: OpeningDef[];
+  wallCoverings: WallCovering[];
+  roofTypes: RoofType[];
+  roofMaterials: RoofMaterial[];
+  stairs: StairDef[];
+  ground: GroundDef[];
+}
+
+export interface Catalog extends CatalogData {
   wallStyle(id: string): WallStyle;
   floor(id: string): FloorCovering;
   opening(id: string): OpeningDef;
+  wallCovering(id: string): WallCovering;
+  roofType(id: string): RoofType;
+  roofMaterial(id: string): RoofMaterial;
+  stair(id: string): StairDef;
+  /** Resolve a covering ref "id@swatch" (or bare id) to colours + pattern. */
+  floorLook(ref: string): { covering: FloorCovering; sw: Swatch };
+  wallLook(ref: string): { covering: WallCovering; sw: Swatch };
+  roofLook(ref: string): { material: RoofMaterial; sw: Swatch };
 }
 
-export function makeCatalog(
-  walls: WallStyle[] = wallData.styles as WallStyle[],
-  floors: FloorCovering[] = floorData.coverings as FloorCovering[],
-  openings: OpeningDef[] = openingData.openings as unknown as OpeningDef[],
-): Catalog {
+/** "floor-oak@1" -> { id: "floor-oak", sw: 1 } */
+export function parseRef(ref: string): { id: string; sw: number } {
+  const i = ref.indexOf("@");
+  return i < 0 ? { id: ref, sw: 0 } : { id: ref.slice(0, i), sw: Number(ref.slice(i + 1)) || 0 };
+}
+export const makeRef = (id: string, sw = 0) => (sw ? `${id}@${sw}` : id);
+
+export function floorSwatches(f: FloorCovering): Swatch[] {
+  return [{ color: f.color, alt: f.alt }, ...(f.swatches ?? [])];
+}
+
+const defaultData = (): CatalogData => ({
+  wallStyles: wallData.styles as WallStyle[],
+  floors: floorData.coverings as FloorCovering[],
+  openings: openingData.openings as unknown as OpeningDef[],
+  wallCoverings: coverData.coverings as WallCovering[],
+  roofTypes: roofData.types as RoofType[],
+  roofMaterials: roofData.materials as RoofMaterial[],
+  stairs: stairData.items as StairDef[],
+  ground: groundData.ground as GroundDef[],
+});
+
+export function makeCatalog(overrides: Partial<CatalogData> = {}): Catalog {
+  const d = { ...defaultData(), ...overrides };
   const idx = <T extends { id: string }>(xs: T[], what: string) => {
     const m = new Map(xs.map((x) => [x.id, x]));
     return (id: string): T => {
@@ -63,13 +157,34 @@ export function makeCatalog(
       return v;
     };
   };
+  const floor = idx(d.floors, "floor covering");
+  const wallCovering = idx(d.wallCoverings, "wall covering");
+  const roofMaterial = idx(d.roofMaterials, "roof material");
+  const pick = <T,>(xs: T[], i: number) => xs[Math.max(0, Math.min(xs.length - 1, i))];
   return {
-    wallStyles: walls,
-    floors,
-    openings,
-    wallStyle: idx(walls, "wall style"),
-    floor: idx(floors, "floor covering"),
-    opening: idx(openings, "opening"),
+    ...d,
+    wallStyle: idx(d.wallStyles, "wall style"),
+    floor,
+    opening: idx(d.openings, "opening"),
+    wallCovering,
+    roofType: idx(d.roofTypes, "roof type"),
+    roofMaterial,
+    stair: idx(d.stairs, "stair"),
+    floorLook(ref) {
+      const r = parseRef(ref);
+      const covering = floor(r.id);
+      return { covering, sw: pick(floorSwatches(covering), r.sw) };
+    },
+    wallLook(ref) {
+      const r = parseRef(ref);
+      const covering = wallCovering(r.id);
+      return { covering, sw: pick(covering.swatches, r.sw) };
+    },
+    roofLook(ref) {
+      const r = parseRef(ref);
+      const material = roofMaterial(r.id);
+      return { material, sw: pick(material.swatches, r.sw) };
+    },
   };
 }
 
@@ -85,20 +200,54 @@ export function validateCatalog(c: Catalog): string[] {
       seen.add(x.id);
     }
   };
+  const swatchOk = (what: string, sws: Swatch[]) => {
+    if (!sws.length) errs.push(`${what}: needs at least one swatch`);
+    for (const s of sws) for (const v of [s.color, s.alt, s.trim ?? "#000000"]) if (!HEX.test(v)) errs.push(`${what}: colour ${v} must be #rrggbb`);
+  };
   dupes(c.wallStyles, "wallStyles");
   dupes(c.floors, "floors");
   dupes(c.openings, "openings");
+  dupes(c.wallCoverings, "wallCoverings");
+  dupes(c.roofMaterials, "roofMaterials");
+  dupes(c.stairs, "stairs");
   for (const w of c.wallStyles) {
     if (!["full", "half", "fence"].includes(w.kind)) errs.push(`wall ${w.id}: bad kind ${w.kind}`);
     if (!(w.price > 0)) errs.push(`wall ${w.id}: price must be > 0`);
     if (!HEX.test(w.color) || !HEX.test(w.trim)) errs.push(`wall ${w.id}: colours must be #rrggbb`);
     if (w.kind === "fence" && !w.fence) errs.push(`wall ${w.id}: fence needs a fence style`);
+    if (w.kind !== "fence") {
+      if (!w.cover) errs.push(`wall ${w.id}: needs a default cover`);
+      else {
+        try {
+          c.wallLook(w.cover);
+        } catch {
+          errs.push(`wall ${w.id}: cover ${w.cover} doesn't exist`);
+        }
+      }
+    }
   }
   for (const f of c.floors) {
     if (!(f.price > 0)) errs.push(`floor ${f.id}: price must be > 0`);
-    if (!HEX.test(f.color) || !HEX.test(f.alt)) errs.push(`floor ${f.id}: colours must be #rrggbb`);
-    if (!["solid", "plank", "checker", "tile", "stone"].includes(f.pattern)) errs.push(`floor ${f.id}: bad pattern`);
+    swatchOk(`floor ${f.id}`, floorSwatches(f));
+    if (!["solid", "plank", "checker", "tile", "stone", "herring"].includes(f.pattern)) errs.push(`floor ${f.id}: bad pattern`);
   }
+  for (const w of c.wallCoverings) {
+    if (!(w.price > 0)) errs.push(`wall covering ${w.id}: price must be > 0`);
+    if (!WALL_PATTERNS.includes(w.pattern)) errs.push(`wall covering ${w.id}: bad pattern ${w.pattern}`);
+    swatchOk(`wall covering ${w.id}`, w.swatches);
+  }
+  for (const r of c.roofMaterials) {
+    if (!(r.price > 0)) errs.push(`roof ${r.id}: price must be > 0`);
+    swatchOk(`roof ${r.id}`, r.swatches);
+  }
+  if (c.roofTypes.length !== 6) errs.push("roofs: expected the 6 roof types");
+  for (const s of c.stairs) {
+    if (!(s.price > 0)) errs.push(`stair ${s.id}: price must be > 0`);
+    if (s.footprint.some((n) => !Number.isInteger(n) || n < 1 || n > 6)) errs.push(`stair ${s.id}: bad footprint`);
+    if (s.cutTiles < 1 || s.cutTiles > s.footprint[1]) errs.push(`stair ${s.id}: cutTiles must be 1..run length`);
+    for (const v of Object.values(s.colors)) if (!HEX.test(v)) errs.push(`stair ${s.id}: colour ${v}`);
+  }
+  for (const g of c.ground) if (!HEX.test(g.color) || !HEX.test(g.alt)) errs.push(`ground ${g.id}: colours`);
   for (const o of c.openings) {
     if (!["door", "window"].includes(o.type)) errs.push(`opening ${o.id}: bad type`);
     if (!Number.isInteger(o.width) || o.width < 1 || o.width > 4) errs.push(`opening ${o.id}: width must be 1-4 segments`);

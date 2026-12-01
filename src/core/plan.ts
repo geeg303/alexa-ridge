@@ -1,7 +1,10 @@
 // Planners turn tool input into a validated Command plus a cost preview and issues.
 // Nothing here mutates the World; History.exec(plan.cmd) does.
 import { buyLotCommand, diffCommand, type Command } from "./commands";
+import { parseRef } from "./catalog";
 import { detectRooms, triFromIndex } from "./rooms";
+import { stairwellTiles, tileSupported, wallPoints, wallSupported } from "./support";
+import { MAX_LEVEL, MIN_LEVEL } from "./types";
 import type { Lot } from "./terrain";
 import type { GP, Quarter } from "./types";
 import { canon, diagTile, floorKey, isDiagonal, parseWallKey, rectRuns, splitRun, wallKey, type Opening, type Wall } from "./walls";
@@ -35,7 +38,11 @@ function editableLot(world: World, lotId: number, issues: string[]): Lot | null 
 const inLotPoint = (l: Lot, p: GP) => p.x >= l.x && p.x <= l.x + l.w && p.y >= l.y && p.y <= l.y + l.h;
 const inLotTile = (l: Lot, x: number, y: number) => x >= l.x && x < l.x + l.w && y >= l.y && y < l.y + l.h;
 
-function wallsFromRuns(world: World, lot: Lot, level: number, runs: [GP, GP][], styleId: string, issues: string[]): Wall[] {
+function wallsFromRuns(world: World, lot: Lot, level: number, runs: [GP, GP][], styleId: string, issues: string[], plannedFloors: Set<string> = new Set()): Wall[] {
+  if (level < MIN_LEVEL || level > MAX_LEVEL) {
+    issues.push("That level is out of range.");
+    return [];
+  }
   const style = world.catalog.wallStyle(styleId);
   const out = new Map<string, Wall>();
   for (const [a, b] of runs) {
@@ -65,6 +72,11 @@ function wallsFromRuns(world: World, lot: Lot, level: number, runs: [GP, GP][], 
       return [];
     }
   }
+  for (const w of out.values())
+    if (!wallSupported(world, w, plannedFloors)) {
+      issues.push("Upper-floor walls need a wall or floor underneath them.");
+      return [];
+    }
   return [...out.values()];
 }
 
@@ -79,17 +91,37 @@ export function planWalls(world: World, lotId: number, level: number, a: GP, b: 
   return { cmd: diffCommand(`Build ${walls.length} m of wall`, cost, [lot.id], { addWalls: walls }), cost, issues, newWalls: walls, newFloors: [] };
 }
 
-function floorDiff(world: World, keys: string[], floorId: string | undefined): { map: Map<string, [string | undefined, string | undefined]>; cost: number } {
+function floorDiff(world: World, keys: string[], floorRef: string | undefined): { map: Map<string, [string | undefined, string | undefined]>; cost: number } {
   const map = new Map<string, [string | undefined, string | undefined]>();
   let cost = 0;
+  const price = (ref: string) => world.catalog.floor(parseRef(ref).id).price / 4;
   for (const k of keys) {
     const before = world.floors.get(k);
-    if (before === floorId) continue;
-    map.set(k, [before, floorId]);
-    if (floorId) cost += world.catalog.floor(floorId).price / 4;
-    if (before) cost -= world.catalog.floor(before).price / 4; // replacing/removing refunds the old covering
+    if (before === floorRef) continue;
+    map.set(k, [before, floorRef]);
+    if (floorRef) cost += price(floorRef);
+    if (before) cost -= price(before); // replacing/removing refunds the old covering
   }
   return { map, cost: Math.round(cost) };
+}
+
+/** Drops floor keys over stairwells; reports unsupported upper-floor tiles. */
+function buildableFloorKeys(world: World, lot: Lot, level: number, keys: string[], issues: string[], adding: boolean): string[] {
+  const well = stairwellTiles(world, level);
+  const below = level > 0 ? wallPoints(world, lot, level - 1) : new Set<string>();
+  const out: string[] = [];
+  let unsupported = false;
+  for (const k of keys) {
+    const [, xs, ys] = k.split(":");
+    if (well.has(`${xs},${ys}`)) continue;
+    if (adding && !tileSupported(level, Number(xs), Number(ys), below)) {
+      unsupported = true;
+      continue;
+    }
+    out.push(k);
+  }
+  if (unsupported && !out.length) issues.push("Upper floors need walls below them (they can stick out 2 m).");
+  return out;
 }
 
 function rectTris(level: number, x0: number, y0: number, x1: number, y1: number): string[] {
@@ -104,13 +136,16 @@ export function planRoom(world: World, lotId: number, level: number, a: GP, b: G
   const lot = editableLot(world, lotId, issues);
   if (!lot) return empty(issues);
   if (Math.abs(a.x - b.x) < 1 || Math.abs(a.y - b.y) < 1) return empty(["Drag out a room at least 1 x 1 m."]);
-  const walls = wallsFromRuns(world, lot, level, rectRuns(a, b), styleId, issues);
-  if (issues.length) return empty(issues);
   const x0 = Math.min(a.x, b.x),
     y0 = Math.min(a.y, b.y),
     x1 = Math.max(a.x, b.x),
     y1 = Math.max(a.y, b.y);
-  const fd = floorId ? floorDiff(world, rectTris(level, x0, y0, x1, y1), floorId) : { map: new Map(), cost: 0 };
+  const fkeys = floorId ? buildableFloorKeys(world, lot, level, rectTris(level, x0, y0, x1, y1), issues, true) : [];
+  if (issues.length) return empty(issues);
+  if (level > 0 && floorId && fkeys.length < (x1 - x0) * (y1 - y0) * 4) return empty(["Part of that room would have no support: upper floors can stick out only 2 m past the walls below."]);
+  const walls = wallsFromRuns(world, lot, level, rectRuns(a, b), styleId, issues, new Set(fkeys));
+  if (issues.length) return empty(issues);
+  const fd = floorId ? floorDiff(world, fkeys, floorId) : { map: new Map(), cost: 0 };
   if (!walls.length && !fd.map.size) return empty(["That room is already built."]);
   const cost = walls.length * world.catalog.wallStyle(styleId).price + fd.cost;
   return {
@@ -132,7 +167,9 @@ export function planFloorRect(world: World, lotId: number, level: number, a: GP,
     x1 = Math.min(lot.x + lot.w, Math.max(a.x, b.x) + 1),
     y1 = Math.min(lot.y + lot.h, Math.max(a.y, b.y) + 1);
   if (x1 <= x0 || y1 <= y0) return empty(["Floors must be inside the lot."]);
-  const fd = floorDiff(world, rectTris(level, x0, y0, x1, y1), floorId ?? undefined);
+  const keys = buildableFloorKeys(world, lot, level, rectTris(level, x0, y0, x1, y1), issues, !!floorId);
+  if (issues.length) return empty(issues);
+  const fd = floorDiff(world, keys, floorId ?? undefined);
   if (!fd.map.size) return empty([floorId ? "Already that floor." : "No floor there."]);
   const label = floorId ? `Floor ${fd.map.size / 4} m²` : `Remove floor ${fd.map.size / 4} m²`;
   return { cmd: diffCommand(label, fd.cost, [lot.id], { floors: fd.map }), cost: fd.cost, issues, newWalls: [], newFloors: [...fd.map.keys()] };
@@ -151,7 +188,7 @@ export function planFloorFillRoom(world: World, lotId: number, level: number, x:
     const [tx, ty, tq] = triFromIndex(lot, t);
     return floorKey(level, tx, ty, tq);
   });
-  const fd = floorDiff(world, keys, floorId);
+  const fd = floorDiff(world, buildableFloorKeys(world, lot, level, keys, [], true), floorId);
   if (!fd.map.size) return empty(["Already that floor."]);
   return { cmd: diffCommand(`Floor room (${rm.rooms[r].area} m²)`, fd.cost, [lot.id], { floors: fd.map }), cost: fd.cost, issues, newWalls: [], newFloors: [...fd.map.keys()] };
 }

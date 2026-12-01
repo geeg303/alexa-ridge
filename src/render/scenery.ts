@@ -5,31 +5,10 @@ import { GROUND, type Terrain } from "../core/terrain";
 import type { World } from "../core/world";
 import { col, MeshBuilder } from "./meshBuilder";
 
-const GROUND_COLORS: Record<number, [string, string]> = {
-  [GROUND.snow]: ["#f6f8fc", "#e6edf7"],
-  [GROUND.packed]: ["#e3e2df", "#d6d3cc"],
-  [GROUND.street]: ["#ddd8cf", "#cfc8bc"],
-  [GROUND.gravel]: ["#a59d90", "#958d80"],
-};
-
-export function buildTerrainMesh(t: Terrain, seed: number): THREE.Mesh {
+/** Village terrain mesh: one vertex per grid point, coloured by the ground cover of the tiles around it. */
+export function buildTerrainMesh(world: World): THREE.Mesh {
+  const t = world.terrain;
   const n = t.size + 1;
-  const pos = new Float32Array(n * n * 3);
-  const clr = new Float32Array(n * n * 3);
-  const c = new THREE.Color();
-  for (let y = 0; y < n; y++)
-    for (let x = 0; x < n; x++) {
-      const i = y * n + x;
-      pos[i * 3] = x;
-      pos[i * 3 + 1] = t.h(x, y);
-      pos[i * 3 + 2] = y;
-      const g = t.groundAt(Math.min(x, t.size - 1), Math.min(y, t.size - 1));
-      const [a, b] = GROUND_COLORS[g];
-      c.copy(col(a)).lerp(col(b), fbm(x / 6, y / 6, seed + 9, 2));
-      clr[i * 3] = c.r;
-      clr[i * 3 + 1] = c.g;
-      clr[i * 3 + 2] = c.b;
-    }
   const idx: number[] = [];
   for (let y = 0; y < t.size; y++)
     for (let x = 0; x < t.size; x++) {
@@ -40,14 +19,37 @@ export function buildTerrainMesh(t: Terrain, seed: number): THREE.Mesh {
       idx.push(a, d, b, b, d, e);
     }
   const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-  g.setAttribute("color", new THREE.BufferAttribute(clr, 3));
+  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(n * n * 3), 3));
+  g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(n * n * 3), 3));
   g.setIndex(idx);
-  g.computeVertexNormals();
   const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
   m.receiveShadow = true;
   m.name = "terrain";
+  updateTerrainMesh(m, world);
   return m;
+}
+
+/** Re-reads heights and ground cover into the terrain mesh (after terrain tools / undo). */
+export function updateTerrainMesh(m: THREE.Mesh, world: World): void {
+  const t = world.terrain;
+  const n = t.size + 1;
+  const pos = m.geometry.getAttribute("position") as THREE.BufferAttribute;
+  const clr = m.geometry.getAttribute("color") as THREE.BufferAttribute;
+  const ground = world.catalog.ground;
+  const c = new THREE.Color();
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const i = y * n + x;
+      pos.setXYZ(i, x, t.h(x, y), y);
+      const g = ground[t.groundAt(Math.min(x, t.size - 1), Math.min(y, t.size - 1))] ?? ground[0];
+      c.copy(col(g.color)).lerp(col(g.alt), fbm(x / 6, y / 6, world.seed + 9, 2));
+      clr.setXYZ(i, c.r, c.g, c.b);
+    }
+  pos.needsUpdate = true;
+  clr.needsUpdate = true;
+  m.geometry.computeVertexNormals();
+  m.geometry.computeBoundingSphere();
+  m.geometry.computeBoundingBox();
 }
 
 /** Height of the land outside the 256 m village square: valley walls all round and the big mountain to the north. */

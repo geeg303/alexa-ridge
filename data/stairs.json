@@ -1,0 +1,10 @@
+{
+  "$comment": "Stairs and elevators connect a level to the one above. footprint [w, d] in tiles, laid out along the facing direction (d = run length). The upper level's floor over the stairwell is cut away automatically (cutTiles = tiles of the run, from the top end, that get a hole).",
+  "items": [
+    { "id": "stairs-pine", "name": "Pine staircase", "kind": "straight", "price": 650, "footprint": [1, 4], "cutTiles": 3, "colors": { "tread": "#c99a5f", "stringer": "#6b4426", "rail": "#4a2e19" } },
+    { "id": "stairs-stone", "name": "Stone staircase", "kind": "straight", "price": 980, "footprint": [1, 4], "cutTiles": 3, "colors": { "tread": "#a39e96", "stringer": "#7f7a72", "rail": "#2e2f33" } },
+    { "id": "stairs-wide", "name": "Grand lodge staircase", "kind": "straight", "price": 1800, "footprint": [2, 4], "cutTiles": 3, "colors": { "tread": "#8b5e3a", "stringer": "#4f3220", "rail": "#c9a24a" } },
+    { "id": "stairs-spiral", "name": "Iron spiral stair", "kind": "spiral", "price": 1200, "footprint": [2, 2], "cutTiles": 2, "colors": { "tread": "#3a3c40", "stringer": "#2a2c30", "rail": "#c9a24a" } },
+    { "id": "elevator-glass", "name": "Glass elevator", "kind": "elevator", "price": 6500, "footprint": [2, 2], "cutTiles": 2, "colors": { "tread": "#9fcde0", "stringer": "#3c3f44", "rail": "#c9a24a" } }
+  ]
+}

@@ -31,7 +31,13 @@ Then open the address it prints (http://localhost:5173). Press Ctrl+C in PowerSh
   - **Walls:** drag; runs snap straight or to 45°.
   - **Floors:** drag to paint, or tick "Fill whole room".
   - **Doors and Windows:** point at a wall and click; F flips which side faces out.
-  - **Sell:** click a door or window, or drag along walls.
+  - **Wallpaper:** click a wall side or drag along a run; tick "Whole room" to do every wall in a room. Click the coloured dots on a card to pick a colour.
+  - **Stairs:** click to place; R turns them. Build the upper floor first so the top step has somewhere to land.
+  - **Roofs:** drag over a building, or press Auto-roof. Pick the type, pitch and eaves in the panel; R turns the ridge; click a roof to restyle it.
+  - **Terrain:** raise, lower, flatten, smooth or paint ground by dragging on your lot.
+  - **Sell:** click a door, window, stairs or roof, or drag along walls.
+  - **Eyedropper** (or Ctrl+click with any tool): copy a style from something already built.
+- **Levels:** the ▲/▼ buttons at the top (or Page Up/Page Down) change floors. The Foundation setting is in the Rooms panel.
 - **Ctrl+Z / Ctrl+Y** undo and redo. **C** cycles the wall view (Walls up, Cutaway, Walls down). **Esc** cancels the current tool; Esc again or the Village button goes back.
 - The cursor shows the cost before you click (red means invalid or too expensive).
 
