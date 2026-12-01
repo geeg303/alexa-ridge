@@ -1,13 +1,21 @@
-// Builds the mesh for everything constructed on one lot: walls, doors/windows, floors. Rebuilt when the lot changes
-// or the cutaway view changes. Reads the World; never mutates it.
+// Builds the mesh for everything constructed on one lot: walls (with per-side coverings), doors/windows, floors,
+// stairs, roofs and foundations, for every visible level. Rebuilt when the lot changes or the view changes.
+// Reads the World; never mutates it.
 import * as THREE from "three";
-import type { OpeningDef } from "../core/catalog";
+import { parseRef, type FloorPattern, type OpeningDef } from "../core/catalog";
+import { wallCover } from "../core/build2";
+import { inLotRoof } from "../core/roofs";
 import { detectRooms, roomAt, type RoomMap } from "../core/rooms";
+import { stairTiles } from "../core/stairs";
+import { stairwellTiles } from "../core/support";
 import type { Lot } from "../core/terrain";
-import { HALF_WALL_HEIGHT, LEVEL_HEIGHT, type GP, type Quarter } from "../core/types";
+import { HALF_WALL_HEIGHT, LEVEL_HEIGHT, MAX_LEVEL, MIN_LEVEL, type GP, type Quarter } from "../core/types";
 import { parseFloorKey, parseWallKey, wallSides, type Opening, type Wall } from "../core/walls";
-import type { World } from "../core/world";
+import { levelBase, type World } from "../core/world";
 import { col, MeshBuilder, v3, type V3 } from "./meshBuilder";
+import { baseColor, drawPattern } from "./patterns";
+import { buildRoof } from "./roofs";
+import { buildStair } from "./stairs";
 
 export type WallView = "up" | "cutaway" | "down";
 export const WALL_T = 0.14;
@@ -16,8 +24,8 @@ const DOWN_H = 0.22;
 
 const inLot = (l: Lot, p: GP) => p.x >= l.x && p.x <= l.x + l.w && p.y >= l.y && p.y <= l.y + l.h;
 
-export function lotWalls(world: World, lot: Lot): Wall[] {
-  return [...world.walls.values()].filter((w) => inLot(lot, w.a) && inLot(lot, w.b));
+export function lotWalls(world: World, lot: Lot, level?: number): Wall[] {
+  return [...world.walls.values()].filter((w) => inLot(lot, w.a) && inLot(lot, w.b) && (level === undefined || w.level === level));
 }
 
 /** Corner posts go where walls meet at an angle (not straight continuations), so wall ends never overlap. */
@@ -44,28 +52,74 @@ export interface LotViewOptions {
   view: WallView;
   /** horizontal camera forward direction (x, z), used for cutaway */
   camDir: [number, number];
+  /** the level being edited (lot mode); null = village view (all levels >= 0, walls up, roofs on) */
+  activeLevel: number | null;
 }
 
-export function buildLotMesh(world: World, lot: Lot, opt: LotViewOptions, rooms?: RoomMap): THREE.BufferGeometry | null {
+export function buildLotMesh(world: World, lot: Lot, opt: LotViewOptions): THREE.BufferGeometry | null {
   const mb = new MeshBuilder();
-  const base = lot.height;
-  const rm = rooms ?? detectRooms(world, lot, 0);
-  const walls = lotWalls(world, lot);
+  const top = opt.activeLevel ?? MAX_LEVEL;
+  const bottom = opt.activeLevel === null ? 0 : MIN_LEVEL;
+  for (let level = bottom; level <= top; level++) {
+    const isActive = opt.activeLevel === level;
+    buildLevel(mb, world, lot, level, isActive ? opt.view : "up", opt.camDir, isActive ? detectRooms(world, lot, level) : null);
+  }
+  if (lot.foundation > 0 && top >= 0) buildFoundation(mb, world, lot);
+  // roofs: below the active level always; on the active level only with walls up; above it never
+  for (const r of world.roofs.values()) {
+    if (!inLotRoof(lot, r)) continue;
+    const show = opt.activeLevel === null || r.level < opt.activeLevel || (r.level === opt.activeLevel && opt.view === "up");
+    if (!show) continue;
+    const look = world.catalog.roofLook(r.material);
+    buildRoof(mb, r, levelBase(lot, r.level) + LEVEL_HEIGHT, levelBase(lot, r.level), {
+      ...look,
+      gable: col(gableColor(world, lot, r.level, r)),
+      trim: col("#4a2e19"),
+    });
+  }
+  // stairs that start on a visible level
+  for (const s of world.stairs.values()) {
+    if (s.level < bottom || s.level > top) continue;
+    const def = world.catalog.stair(s.def);
+    if (!stairTiles(s, def).every((t) => t.x >= lot.x && t.x < lot.x + lot.w && t.y >= lot.y && t.y < lot.y + lot.h)) continue;
+    buildStair(mb, s, def, levelBase(lot, s.level) + 0.03);
+  }
+  return mb.empty ? null : mb.geometry();
+}
+
+/** The most common covering colour of the walls under a roof, for its gable ends. */
+function gableColor(world: World, lot: Lot, level: number, box: { x0: number; y0: number; x1: number; y1: number }): string {
+  const count = new Map<string, number>();
+  const inBox = (p: GP) => p.x >= box.x0 && p.x <= box.x1 && p.y >= box.y0 && p.y <= box.y1;
+  for (const w of lotWalls(world, lot, level)) {
+    if (w.kind === "fence" || !inBox(w.a) || !inBox(w.b)) continue;
+    for (const side of ["pos", "neg"] as const) {
+      const look = world.catalog.wallLook(wallCover(world, w, side));
+      const c = baseColor(look.covering.pattern, look.sw);
+      count.set(c, (count.get(c) ?? 0) + 1);
+    }
+  }
+  let best = "#efe4d2",
+    n = 0;
+  for (const [c, k] of count) if (k > n) [best, n] = [c, k];
+  return best;
+}
+
+function buildLevel(mb: MeshBuilder, world: World, lot: Lot, level: number, view: WallView, camDir: [number, number], rm: RoomMap | null): void {
+  const base = levelBase(lot, level);
+  const walls = lotWalls(world, lot, level);
   const posts = postPoints(walls);
   const cat = world.catalog;
 
-  // ---- wall heights (cutaway) ----
+  // ---- wall heights (cutaway applies to the active level only: rm != null) ----
   const heightOf = (w: Wall): number => {
     const full = w.kind === "full" ? LEVEL_HEIGHT : w.kind === "half" ? HALF_WALL_HEIGHT : 1.0;
-    if (opt.view === "up" || w.kind === "fence") return opt.view === "down" ? Math.min(full, DOWN_H) : full;
-    if (opt.view === "down") return Math.min(full, DOWN_H);
-    // cutaway: lower walls that sit in front of a room, as seen from the camera
+    if (view === "down") return Math.min(full, DOWN_H);
+    if (view === "up" || w.kind === "fence" || !rm) return full;
     const s = wallSides(w.a, w.b);
     const dx = w.b.x - w.a.x,
       dy = w.b.y - w.a.y;
-    const nx = dy,
-      nz = -dx; // normal pointing to the "pos" side
-    const posFacesCam = nx * -opt.camDir[0] + nz * -opt.camDir[1] > 0; // pos side is toward the camera
+    const posFacesCam = dy * -camDir[0] + -dx * -camDir[1] > 0; // pos side is toward the camera
     const far = posFacesCam ? s.neg : s.pos;
     const near = posFacesCam ? s.pos : s.neg;
     const farRoom = roomAt(rm, far[0], far[1], far[2]);
@@ -76,21 +130,10 @@ export function buildLotMesh(world: World, lot: Lot, opt: LotViewOptions, rooms?
   const hOf = new Map(walls.map((w) => [w.key, heightOf(w)]));
   for (const p of posts.values()) p.h = Math.max(...p.walls.map((w) => hOf.get(w.key)!));
 
-  const wallBox = (a: V3, b: V3, y0: number, y1: number, color: THREE.Color, top: THREE.Color) => {
-    if (y1 - y0 < 0.001) return;
-    const d = v3.sub(b, a);
-    const len = Math.hypot(d[0], d[2]);
-    const n: V3 = [d[2] / len, 0, -d[0] / len];
-    const o = v3.add(v3.add(a, v3.mul(n, -WALL_T / 2)), [0, y0, 0]);
-    mb.box(o, d, [0, y1 - y0, 0], v3.mul(n, WALL_T), color, top);
-  };
-
   for (const w of walls) {
     const style = cat.wallStyle(w.style);
-    const c = col(style.color),
-      trim = col(style.trim);
+    const trim = col(style.trim);
     const H = hOf.get(w.key)!;
-    // shorten ends that meet a corner post
     const dx = w.b.x - w.a.x,
       dy = w.b.y - w.a.y;
     const len = Math.hypot(dx, dy);
@@ -101,40 +144,58 @@ export function buildLotMesh(world: World, lot: Lot, opt: LotViewOptions, rooms?
     const a: V3 = [w.a.x + ux * cutA, base, w.a.y + uy * cutA];
     const b: V3 = [w.b.x - ux * cutB, base, w.b.y - uy * cutB];
     if (w.kind === "fence") {
-      buildFence(mb, style.fence ?? "rail", a, b, base, H, c, trim);
+      buildFence(mb, style.fence ?? "rail", a, b, base, H, col(style.color), trim);
       continue;
     }
+    const pos = cat.wallLook(wallCover(world, w, "pos")),
+      neg = cat.wallLook(wallCover(world, w, "neg"));
+    const cPos = col(baseColor(pos.covering.pattern, pos.sw)),
+      cNeg = col(baseColor(neg.covering.pattern, neg.sw));
+    const u: V3 = [ux, 0, uy];
+    const n: V3 = [uy, 0, -ux]; // pos-side normal
+    const sAt = ux * a[0] + uy * a[2];
+    const seed = (w.a.x * 31 + w.a.y * 17 + level * 7) | 0;
+    const piece = (y0: number, y1: number) => {
+      if (y1 - y0 < 0.001) return;
+      const segLen = Math.hypot(b[0] - a[0], b[2] - a[2]);
+      const o = v3.add(v3.add(a, v3.mul(n, -WALL_T / 2)), [0, y0, 0]);
+      mb.box(o, v3.sub(b, a), [0, y1 - y0, 0], v3.mul(n, WALL_T), cPos, trim, cNeg, cPos);
+      // pattern overlays: pos face (at +n), neg face (at -n, mirrored direction so s still runs a->b)
+      drawPattern(mb, pos.covering.pattern, pos.sw, v3.add(v3.add(a, v3.mul(n, WALL_T / 2)), [0, y0, 0]), u, n, segLen, y0, y1, sAt, seed, H);
+      drawPattern(mb, neg.covering.pattern, neg.sw, v3.add(v3.add(a, v3.mul(n, -WALL_T / 2)), [0, y0, 0]), u, v3.mul(n, -1), segLen, y0, y1, sAt, seed + 1, H);
+    };
     const opId = world.openingBySeg.get(w.key);
     if (opId) {
       const def = cat.opening(world.openings.get(opId)!.def);
-      wallBox(a, b, 0, Math.min(def.sill, H), c, trim);
-      if (H > def.top) wallBox(a, b, def.top, H, c, trim);
-    } else {
-      wallBox(a, b, 0, H, c, trim);
-    }
+      piece(0, Math.min(def.sill, H));
+      if (H > def.top) piece(def.top, H);
+    } else piece(0, H);
   }
   for (const p of posts.values()) {
-    const style = cat.wallStyle(p.walls[0].style);
     if (p.walls.every((w) => w.kind === "fence")) continue;
-    const h = p.h;
+    const w0 = p.walls.find((w) => w.kind !== "fence")!;
+    const look = cat.wallLook(wallCover(world, w0, "pos"));
     const t = WALL_T / 2;
-    mb.aabb([p.p.x - t, base, p.p.y - t], [p.p.x + t, base + h, p.p.y + t], col(style.color), col(style.trim));
+    mb.aabb([p.p.x - t, base, p.p.y - t], [p.p.x + t, base + p.h, p.p.y + t], col(baseColor(look.covering.pattern, look.sw)), col(cat.wallStyle(w0.style).trim));
   }
 
   // ---- doors & windows ----
   for (const o of world.openings.values()) {
-    if (!o.segs.every((k) => hOf.has(k))) continue;
+    if (o.level !== level || !o.segs.every((k) => hOf.has(k))) continue;
     const def = cat.opening(o.def);
     const H = Math.min(...o.segs.map((k) => hOf.get(k)!));
     buildOpening(mb, world, o, def, base, H);
   }
 
-  // ---- floors ----
-  for (const [k, id] of world.floors) {
+  // ---- floors (+ a slab underneath on upper levels, so ceilings look solid from below) ----
+  const well = stairwellTiles(world, level);
+  const under = col("#efe9df");
+  for (const [k, ref] of world.floors) {
     const f = parseFloorKey(k);
-    if (f.level !== 0 || f.x < lot.x || f.x >= lot.x + lot.w || f.y < lot.y || f.y >= lot.y + lot.h) continue;
-    const fc = cat.floor(id);
-    const c = floorColor(fc.pattern, fc.color, fc.alt, f.x, f.y, f.q);
+    if (f.level !== level || f.x < lot.x || f.x >= lot.x + lot.w || f.y < lot.y || f.y >= lot.y + lot.h) continue;
+    if (well.has(`${f.x},${f.y}`)) continue;
+    const look = cat.floorLook(ref);
+    const c = floorColor(look.covering.pattern, look.sw.color, look.sw.alt, f.x, f.y, f.q);
     const y = base + 0.03;
     const tl: V3 = [f.x, y, f.y],
       tr: V3 = [f.x + 1, y, f.y],
@@ -144,8 +205,46 @@ export function buildLotMesh(world: World, lot: Lot, opt: LotViewOptions, rooms?
     const tri: Record<Quarter, [V3, V3]> = { 0: [tl, tr], 1: [tr, br], 2: [br, bl], 3: [bl, tl] };
     const [p1, p2] = tri[f.q];
     mb.triOut(p1, p2, cc, col(c), [0, 1, 0]);
+    if (level > 0) {
+      const d: V3 = [0, -0.25, 0];
+      mb.triOut(v3.add(p1, d), v3.add(p2, d), v3.add(cc, d), under, [0, -1, 0]);
+    }
   }
-  return mb.empty ? null : mb.geometry();
+}
+
+/** Stone plinth under the ground floor when the lot has a foundation. */
+function buildFoundation(mb: MeshBuilder, world: World, lot: Lot): void {
+  const stone = col("#8f8a82"),
+    cap = col("#b9b2a6");
+  const top = levelBase(lot, 0),
+    bot = lot.height - 0.1;
+  const tiles = new Set<string>();
+  for (const k of world.floors.keys()) {
+    const f = parseFloorKey(k);
+    if (f.level === 0 && f.x >= lot.x && f.x < lot.x + lot.w && f.y >= lot.y && f.y < lot.y + lot.h) tiles.add(`${f.x},${f.y}`);
+  }
+  for (const w of lotWalls(world, lot, 0)) {
+    if (w.kind === "fence") continue;
+    const a: V3 = [w.a.x, bot, w.a.y],
+      b: V3 = [w.b.x, bot, w.b.y];
+    const d = v3.sub(b, a);
+    const len = Math.hypot(d[0], d[2]);
+    const n: V3 = [d[2] / len, 0, -d[0] / len];
+    mb.box(v3.add(a, v3.mul(n, -0.1)), d, [0, top - bot, 0], v3.mul(n, 0.2), stone, cap);
+  }
+  for (const k of tiles) {
+    const [x, y] = k.split(",").map(Number);
+    const edges: [number, number, V3, V3, V3][] = [
+      [x, y - 1, [x, 0, y], [x + 1, 0, y], [0, 0, -1]],
+      [x, y + 1, [x + 1, 0, y + 1], [x, 0, y + 1], [0, 0, 1]],
+      [x - 1, y, [x, 0, y + 1], [x, 0, y], [-1, 0, 0]],
+      [x + 1, y, [x + 1, 0, y], [x + 1, 0, y + 1], [1, 0, 0]],
+    ];
+    for (const [nx, ny, p, q, out] of edges) {
+      if (tiles.has(`${nx},${ny}`)) continue;
+      mb.quad([p[0], bot, p[2]], [q[0], bot, q[2]], [q[0], top, q[2]], [p[0], top, p[2]], stone, out);
+    }
+  }
 }
 
 function hash(x: number, y: number): number {
@@ -154,7 +253,7 @@ function hash(x: number, y: number): number {
   return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
 }
 
-function floorColor(pattern: string, a: string, b: string, x: number, y: number, q: Quarter): string {
+function floorColor(pattern: FloorPattern, a: string, b: string, x: number, y: number, q: Quarter): string {
   switch (pattern) {
     case "plank":
       return (y + (x >> 2)) % 2 === 0 ? a : b;
@@ -164,6 +263,8 @@ function floorColor(pattern: string, a: string, b: string, x: number, y: number,
       return (q + x + y) % 2 === 0 ? a : b;
     case "stone":
       return hash(x * 4 + q, y) < 0.5 ? a : b;
+    case "herring":
+      return (q + (x % 2) * 2 + y) % 3 === 0 ? b : a;
     default:
       return a;
   }
@@ -191,6 +292,9 @@ function buildFence(mb: MeshBuilder, kind: string, a: V3, b: V3, base: number, H
     rail(base + H - 0.06, 0.05, c);
     const count = Math.max(2, Math.round(len / 0.12));
     for (let i = 1; i < count; i++) post(v3.add(a, v3.mul(u, (len * i) / count)), 0.02, H, c);
+  } else if (kind === "glass") {
+    rail(base + H - 0.06, 0.06, trim);
+    mb.box(v3.add(v3.add(a, [0, 0.05, 0]), v3.mul(n, -0.01)), d, [0, H - 0.12, 0], v3.mul(n, 0.02), c);
   } else {
     rail(base + 0.35, 0.09, c);
     rail(base + 0.8, 0.09, c);
@@ -223,8 +327,10 @@ function buildOpening(mb: MeshBuilder, world: World, o: Opening, def: OpeningDef
   const u: V3 = [d[0] / len, 0, d[2] / len];
   let n: V3 = [u[2], 0, -u[0]];
   if (o.flip) n = v3.mul(n, -1);
-  const wallStyle = world.catalog.wallStyle(world.walls.get(o.segs[0])!.style);
-  const colour = (m: string) => col(m === "wall" ? wallStyle.color : def.colors[m]);
+  const w0 = world.walls.get(o.segs[0])!;
+  const look = world.catalog.wallLook(wallCover(world, w0, "pos"));
+  const wallColour = baseColor(look.covering.pattern, look.sw);
+  const colour = (m: string) => col(m === "wall" ? wallColour : def.colors[m]);
   for (const p of def.model) {
     if (p.s === "box") {
       const y0 = p.y[0],
@@ -233,9 +339,11 @@ function buildOpening(mb: MeshBuilder, world: World, o: Opening, def: OpeningDef
       const o0 = v3.add(v3.add(A, v3.mul(u, p.u[0] * len)), v3.add([0, y0, 0], v3.mul(n, p.z[0])));
       mb.box(o0, v3.mul(u, (p.u[1] - p.u[0]) * len), [0, y1 - y0, 0], v3.mul(n, p.z[1] - p.z[0]), colour(p.m));
     } else {
-      if (p.cy + (p.half ? p.r : p.r) > H + 0.001) continue;
+      if (p.cy + p.r > H + 0.001) continue;
       const c = v3.add(v3.add(A, v3.mul(u, p.cu * len)), [0, p.cy, 0]);
       mb.disc(c, u, [0, 1, 0], n, p.r, p.z[0], p.z[1], !!p.half, colour(p.m));
     }
   }
 }
+
+export { parseRef };

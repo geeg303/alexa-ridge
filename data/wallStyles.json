@@ -1,13 +1,15 @@
 {
-  "$comment": "Wall styles. kind: full (3 m, makes rooms, takes doors/windows), half (1 m, makes rooms), fence (does not make rooms). price is per 1 m segment (diagonals cost the same).",
+  "$comment": "Wall styles. kind: full (3 m, makes rooms, takes doors/windows), half (1 m, makes rooms), fence (does not make rooms; also used as balcony/deck railings). price is per 1 m segment (diagonals cost the same). cover = default wall covering (data/wallCoverings.json, 'id@swatch') on both sides; fences ignore it.",
   "styles": [
-    { "id": "wall-plaster", "name": "Plaster wall", "kind": "full", "price": 70, "color": "#efe4d2", "trim": "#8a5a3b" },
-    { "id": "wall-log", "name": "Log wall", "kind": "full", "price": 95, "color": "#a8743f", "trim": "#5e3b1f" },
-    { "id": "wall-stone", "name": "Fieldstone wall", "kind": "full", "price": 120, "color": "#9a958c", "trim": "#5c5852" },
-    { "id": "half-plaster", "name": "Half wall, plaster", "kind": "half", "price": 40, "color": "#efe4d2", "trim": "#8a5a3b" },
-    { "id": "half-timber", "name": "Half wall, timber", "kind": "half", "price": 48, "color": "#9b6a3e", "trim": "#5e3b1f" },
+    { "id": "wall-plaster", "name": "Plaster wall", "kind": "full", "price": 70, "color": "#efe4d2", "trim": "#8a5a3b", "cover": "wc-plaster@0" },
+    { "id": "wall-log", "name": "Log wall", "kind": "full", "price": 95, "color": "#a8743f", "trim": "#5e3b1f", "cover": "wc-log@0" },
+    { "id": "wall-stone", "name": "Fieldstone wall", "kind": "full", "price": 120, "color": "#9a958c", "trim": "#5c5852", "cover": "wc-fieldstone@0" },
+    { "id": "half-plaster", "name": "Half wall, plaster", "kind": "half", "price": 40, "color": "#efe4d2", "trim": "#8a5a3b", "cover": "wc-plaster@0" },
+    { "id": "half-timber", "name": "Half wall, timber", "kind": "half", "price": 48, "color": "#9b6a3e", "trim": "#5e3b1f", "cover": "wc-knotty@1" },
     { "id": "fence-picket", "name": "Picket fence", "kind": "fence", "price": 22, "color": "#f4f1ea", "trim": "#d9d4c8", "fence": "picket" },
     { "id": "fence-splitrail", "name": "Split-rail fence", "kind": "fence", "price": 18, "color": "#7a5532", "trim": "#5e3b1f", "fence": "rail" },
-    { "id": "fence-iron", "name": "Wrought-iron railing", "kind": "fence", "price": 45, "color": "#2e2f33", "trim": "#1b1c1f", "fence": "bars" }
+    { "id": "fence-iron", "name": "Wrought-iron railing", "kind": "fence", "price": 45, "color": "#2e2f33", "trim": "#1b1c1f", "fence": "bars" },
+    { "id": "rail-wood", "name": "Carved balcony railing", "kind": "fence", "price": 38, "color": "#8b5e3a", "trim": "#5e3b1f", "fence": "picket" },
+    { "id": "rail-glass", "name": "Glass railing", "kind": "fence", "price": 60, "color": "#bfe0ee", "trim": "#3c3f44", "fence": "glass" }
   ]
 }

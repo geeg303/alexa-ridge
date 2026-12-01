@@ -55,7 +55,7 @@ export class MeshBuilder {
   }
 
   /** Box spanned by origin o + s*u + t*v + r*w for s,t,r in [0,1]. topColor for the +v face. */
-  box(o: V3, u: V3, v: V3, w: V3, color: THREE.Color, topColor?: THREE.Color): void {
+  box(o: V3, u: V3, v: V3, w: V3, color: THREE.Color, topColor?: THREE.Color, w0Color?: THREE.Color, w1Color?: THREE.Color): void {
     const c = add(o, mul(add(add(u, v), w), 0.5));
     const p = (s: number, t: number, r: number) => add(add(add(o, mul(u, s)), mul(v, t)), mul(w, r));
     const face = (a: V3, b: V3, cc: V3, d: V3, colr: THREE.Color) => {
@@ -64,8 +64,8 @@ export class MeshBuilder {
     };
     face(p(0, 0, 0), p(1, 0, 0), p(1, 0, 1), p(0, 0, 1), color); // bottom
     face(p(0, 1, 0), p(1, 1, 0), p(1, 1, 1), p(0, 1, 1), topColor ?? color); // top
-    face(p(0, 0, 0), p(1, 0, 0), p(1, 1, 0), p(0, 1, 0), color);
-    face(p(0, 0, 1), p(1, 0, 1), p(1, 1, 1), p(0, 1, 1), color);
+    face(p(0, 0, 0), p(1, 0, 0), p(1, 1, 0), p(0, 1, 0), w0Color ?? color);
+    face(p(0, 0, 1), p(1, 0, 1), p(1, 1, 1), p(0, 1, 1), w1Color ?? color);
     face(p(0, 0, 0), p(0, 0, 1), p(0, 1, 1), p(0, 1, 0), color);
     face(p(1, 0, 0), p(1, 0, 1), p(1, 1, 1), p(1, 1, 0), color);
   }

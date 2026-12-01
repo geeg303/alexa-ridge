@@ -1,6 +1,8 @@
 // Commands: every edit to the World is a Command with apply/revert and a cost. Undo/redo + cost preview.
 import type { Lot } from "./terrain";
 import type { Opening, Wall } from "./walls";
+import type { Roof } from "./roofs";
+import type { Stair } from "./stairs";
 import type { World } from "./world";
 
 export interface Command {
@@ -81,8 +83,18 @@ export interface Diff {
   removeWalls?: Wall[];
   addOpenings?: Opening[];
   removeOpenings?: Opening[];
-  /** floor key -> [before, after] covering id (undefined = no floor) */
+  /** floor key -> [before, after] covering ref (undefined = no floor) */
   floors?: Map<string, [string | undefined, string | undefined]>;
+  /** wall key -> [before, after] per-side covers */
+  covers?: Map<string, [Wall["cover"], Wall["cover"]]>;
+  addRoofs?: Roof[];
+  removeRoofs?: Roof[];
+  addStairs?: Stair[];
+  removeStairs?: Stair[];
+  foundation?: { lotId: number; before: number; after: number };
+  /** terrain grid-point index -> [before, after] height; tile index -> [before, after] ground */
+  heights?: Map<number, [number, number]>;
+  ground?: Map<number, [number, number]>;
 }
 
 export function diffCommand(label: string, cost: number, lots: number[], d: Diff): Command {
@@ -95,6 +107,28 @@ export function diffCommand(label: string, cost: number, lots: number[], d: Diff
     }
     w.touch("floors");
   };
+  const setCovers = (w: World, which: 0 | 1) => {
+    if (!d.covers) return;
+    for (const [k, v] of d.covers) {
+      const wall = w.walls.get(k);
+      if (wall) w.walls.set(k, { ...wall, cover: v[which] });
+    }
+  };
+  const setTerrain = (w: World, which: 0 | 1) => {
+    if (d.heights) {
+      for (const [i, v] of d.heights) w.terrain.heights[i] = v[which];
+      w.touch("terrain");
+    }
+    if (d.ground) {
+      for (const [i, v] of d.ground) w.terrain.ground[i] = v[which];
+      w.touch("terrain");
+    }
+  };
+  const setFoundation = (w: World, which: 0 | 1) => {
+    if (!d.foundation) return;
+    const l = w.lot(d.foundation.lotId);
+    if (l) l.foundation = which ? d.foundation.after : d.foundation.before;
+  };
   return {
     label,
     cost,
@@ -102,18 +136,32 @@ export function diffCommand(label: string, cost: number, lots: number[], d: Diff
     apply(w) {
       for (const o of d.removeOpenings ?? []) w.removeOpening(o.id);
       for (const x of d.removeWalls ?? []) w.removeWall(x.key);
+      for (const r of d.removeRoofs ?? []) w.roofs.delete(r.id);
+      for (const st of d.removeStairs ?? []) w.stairs.delete(st.id);
       for (const x of d.addWalls ?? []) w.addWall(x);
       for (const o of d.addOpenings ?? []) w.addOpening(o);
+      for (const r of d.addRoofs ?? []) w.roofs.set(r.id, r);
+      for (const st of d.addStairs ?? []) w.stairs.set(st.id, st);
+      setCovers(w, 1);
       setFloors(w, 1);
+      setTerrain(w, 1);
+      setFoundation(w, 1);
       w.touch("walls");
       w.touch("openings");
     },
     revert(w) {
+      for (const st of d.addStairs ?? []) w.stairs.delete(st.id);
+      for (const r of d.addRoofs ?? []) w.roofs.delete(r.id);
       for (const o of d.addOpenings ?? []) w.removeOpening(o.id);
       for (const x of d.addWalls ?? []) w.removeWall(x.key);
       for (const x of d.removeWalls ?? []) w.addWall(x);
       for (const o of d.removeOpenings ?? []) w.addOpening(o);
+      for (const r of d.removeRoofs ?? []) w.roofs.set(r.id, r);
+      for (const st of d.removeStairs ?? []) w.stairs.set(st.id, st);
+      setCovers(w, 0);
       setFloors(w, 0);
+      setTerrain(w, 0);
+      setFoundation(w, 0);
       w.touch("walls");
       w.touch("openings");
     },

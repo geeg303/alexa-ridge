@@ -1,6 +1,9 @@
 import { useEffect, useState } from "preact/hooks";
-import type { Game, ToolId, UIState } from "../game/game";
-import { money } from "../game/game";
+import { FOUNDATION_HEIGHTS } from "../core/build2";
+import { floorSwatches, parseRef, type Swatch as Sw } from "../core/catalog";
+import { MAX_LEVEL, MIN_LEVEL } from "../core/types";
+import type { Game, ToolId, UIState } from "../game/engine";
+import { levelName, money } from "../game/engine";
 
 function useGame(game: Game): UIState {
   const [s, setS] = useState(game.state);
@@ -26,6 +29,19 @@ export function App({ game }: { game: Game }) {
         </div>
         <div class="where">{s.mode === "lot" && lot ? `Editing: ${lot.name}` : "Village view"}</div>
         <div class="spacer" />
+        {s.mode === "lot" && (
+          <div class="levels" title="Change level (Page Up / Page Down)">
+            <button onClick={() => game.setLevel(s.level - 1)} disabled={s.level <= MIN_LEVEL} data-testid="level-down">
+              ▼
+            </button>
+            <span class="lvl" data-testid="level">
+              {levelName(s.level)}
+            </span>
+            <button onClick={() => game.setLevel(s.level + 1)} disabled={s.level >= MAX_LEVEL} data-testid="level-up">
+              ▲
+            </button>
+          </div>
+        )}
         <button title="Undo (Ctrl+Z)" disabled={!s.canUndo} onClick={() => game.undo()} data-testid="undo">
           ↶ Undo
         </button>
@@ -106,35 +122,111 @@ const TABS: { tool: ToolId; label: string; icon: string }[] = [
   { tool: "room", label: "Rooms", icon: "▭" },
   { tool: "wall", label: "Walls", icon: "▯" },
   { tool: "floor", label: "Floors", icon: "▦" },
+  { tool: "paint", label: "Wallpaper", icon: "🖌" },
   { tool: "door", label: "Doors", icon: "🚪" },
   { tool: "window", label: "Windows", icon: "🪟" },
+  { tool: "stairs", label: "Stairs", icon: "🪜" },
+  { tool: "roof", label: "Roofs", icon: "⌂" },
+  { tool: "terrain", label: "Terrain", icon: "⛰" },
   { tool: "sell", label: "Sell", icon: "✖" },
+  { tool: "eyedropper", label: "Eyedropper", icon: "💧" },
 ];
+
+const DIRS = ["north", "east", "south", "west"];
+
+/** Card with clickable swatch dots; the selected item is "id@swatch". */
+function SwatchCard(p: { game: Game; s: UIState; id: string; title: string; sub: string; swatches: Sw[]; pair?: boolean }) {
+  const cur = p.s.item ? parseRef(p.s.item) : null;
+  const on = cur?.id === p.id;
+  const sel = on ? cur!.sw : 0;
+  const sw = p.swatches[Math.min(sel, p.swatches.length - 1)];
+  return (
+    <div class={"card" + (on ? " on" : "")} onClick={() => p.game.setItem(p.game.withSwatch(p.id, on ? sel : 0))} data-testid={`item-${p.id}`} role="button">
+      <div class="sw">
+        <Swatch c={sw.color} />
+        {p.pair !== false && <Swatch c={sw.alt} />}
+      </div>
+      <div class="t">{p.title}</div>
+      <div class="s">{p.sub}</div>
+      {p.swatches.length > 1 && (
+        <div class="dots">
+          {p.swatches.map((x, i) => (
+            <span
+              class={"dot" + (on && i === sel ? " on" : "")}
+              style={{ background: x.color, borderColor: x.alt }}
+              title={x.name ?? `Colour ${i + 1}`}
+              data-testid={`swatch-${p.id}-${i}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                p.game.setItem(p.game.withSwatch(p.id, i));
+              }}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function BuildPanel({ game, s }: { game: Game; s: UIState }) {
   const cat = game.world.catalog;
+  const lot = s.lotId ? game.world.lot(s.lotId) : undefined;
   let cards: preact.JSX.Element[] = [];
   let hint = "";
+  let extra: preact.JSX.Element | null = null;
   if (s.tool === "wall" || s.tool === "room") {
     cards = cat.wallStyles.map((w) => (
-      <Card key={w.id} on={s.item === w.id} onClick={() => game.setItem(w.id)} title={w.name} sub={`${money(w.price)}/m · ${w.kind}`} id={w.id}>
+      <Card key={w.id} on={s.item === w.id} onClick={() => game.setItem(w.id)} title={w.name} sub={`${money(w.price)}/m · ${w.kind === "fence" ? "fence/railing" : w.kind}`} id={w.id}>
         <Swatch c={w.color} />
       </Card>
     ));
-    hint = s.tool === "room" ? "Drag a rectangle to build 4 walls + floor. Fences don't make rooms." : "Drag to draw walls. Runs snap straight or to 45°.";
+    hint =
+      s.tool === "room"
+        ? "Drag a rectangle: 4 walls + floor. Upper floors need walls below (they can overhang 2 m)."
+        : "Drag to draw walls; runs snap straight or to 45°. Railings work on decks and balconies.";
+    if (s.tool === "room")
+      extra = (
+        <>
+          <label>
+            Floor:&nbsp;
+            <select value={s.roomFloor ?? ""} onChange={(e) => game.setRoomFloor((e.target as HTMLSelectElement).value || null)}>
+              <option value="">No floor</option>
+              {cat.floors.map((f) => (
+                <option value={f.id}>{f.name}</option>
+              ))}
+            </select>
+          </label>
+          <label title="Raises the ground floor on a stone plinth">
+            Foundation:&nbsp;
+            <select value={String(s.foundation)} onChange={(e) => game.setFoundation(Number((e.target as HTMLSelectElement).value))} data-testid="foundation">
+              {FOUNDATION_HEIGHTS.map((h) => (
+                <option value={String(h)}>{h ? `${h} m` : "None"}</option>
+              ))}
+            </select>
+          </label>
+        </>
+      );
   } else if (s.tool === "floor") {
     cards = [
-      ...cat.floors.map((f) => (
-        <Card key={f.id} on={s.item === f.id} onClick={() => game.setItem(f.id)} title={f.name} sub={`${money(f.price)}/tile`} id={f.id}>
-          <Swatch c={f.color} />
-          <Swatch c={f.alt} />
-        </Card>
-      )),
+      ...cat.floors.map((f) => <SwatchCard key={f.id} game={game} s={s} id={f.id} title={f.name} sub={`${money(f.price)}/tile`} swatches={floorSwatches(f)} />),
       <Card key="erase" on={s.item === "erase"} onClick={() => game.setItem("erase")} title="Remove floor" sub="refund" id="erase">
         <span class="swatch erase">✖</span>
       </Card>,
     ];
-    hint = s.floorFill ? "Click inside a room to floor all of it." : "Drag to paint tiles.";
+    hint = s.floorFill ? "Click inside a room to floor all of it." : "Drag to paint tiles. Upstairs, floor outside the walls makes a balcony or deck.";
+    extra = (
+      <label>
+        <input type="checkbox" checked={s.floorFill} onChange={(e) => game.setFloorFill((e.target as HTMLInputElement).checked)} /> Fill whole room
+      </label>
+    );
+  } else if (s.tool === "paint") {
+    cards = cat.wallCoverings.map((c) => <SwatchCard key={c.id} game={game} s={s} id={c.id} title={c.name} sub={`${money(c.price)}/side`} swatches={c.swatches} />);
+    hint = s.paintRoom ? "Click inside a room to cover all of its walls." : "Click a wall side, or drag along a wall to cover a run. The side you point at gets painted.";
+    extra = (
+      <label>
+        <input type="checkbox" checked={s.paintRoom} onChange={(e) => game.setPaintRoom((e.target as HTMLInputElement).checked)} data-testid="paint-room" /> Whole room
+      </label>
+    );
   } else if (s.tool === "door" || s.tool === "window") {
     cards = cat.openings
       .filter((o) => o.type === s.tool)
@@ -144,9 +236,85 @@ function BuildPanel({ game, s }: { game: Game; s: UIState }) {
           <Swatch c={o.colors.glass ?? o.colors.panel ?? o.colors.frame} />
         </Card>
       ));
-    hint = "Point at a full-height wall and click. F flips which side faces out.";
+    hint = "Point at a full-height wall and click.";
+    extra = <span class="muted">Facing: {s.flip ? "flipped" : "normal"} (F)</span>;
+  } else if (s.tool === "stairs") {
+    cards = cat.stairs.map((d) => (
+      <Card key={d.id} on={s.item === d.id} onClick={() => game.setItem(d.id)} title={d.name} sub={`${money(d.price)} · ${d.footprint[0]}×${d.footprint[1]}`} id={d.id}>
+        <Swatch c={d.colors.tread} />
+        <Swatch c={d.colors.stringer} />
+      </Card>
+    ));
+    hint = "Click to place, climbing to the level above. Straight stairs need floor at the top to step onto. R turns them.";
+    extra = <span class="muted">Climbs toward: {DIRS[s.dir]} (R)</span>;
+  } else if (s.tool === "roof") {
+    cards = cat.roofMaterials.map((m) => <SwatchCard key={m.id} game={game} s={s} id={m.id} title={m.name} sub={`${money(m.price)}/m²`} swatches={m.swatches} />);
+    hint = "Drag over a building to roof it, or click an existing roof to restyle it. R turns the ridge.";
+    extra = (
+      <>
+        <div class="seg">
+          {cat.roofTypes.map((t) => (
+            <button class={s.roof.type === t.id ? "on" : ""} onClick={() => game.setRoof({ type: t.id, pitch: t.id === "flat" ? 0 : s.roof.type === "flat" || t.id === "aframe" ? t.defaultPitch : s.roof.pitch })} data-testid={`roof-${t.id}`}>
+              {t.name}
+            </button>
+          ))}
+        </div>
+        <label>
+          Pitch {s.roof.pitch}°&nbsp;
+          <input type="range" min={0} max={70} value={s.roof.pitch} disabled={s.roof.type === "flat"} onInput={(e) => game.setRoof({ pitch: Number((e.target as HTMLInputElement).value) })} />
+        </label>
+        <label>
+          Eaves&nbsp;
+          <select value={String(s.roof.eave)} onChange={(e) => game.setRoof({ eave: Number((e.target as HTMLSelectElement).value) })}>
+            {[0, 0.25, 0.5, 0.75, 1].map((v) => (
+              <option value={String(v)}>{v} m</option>
+            ))}
+          </select>
+        </label>
+        <button class="primary" onClick={() => game.autoRoof()} data-testid="auto-roof">
+          Auto-roof
+        </button>
+      </>
+    );
+  } else if (s.tool === "terrain") {
+    const modes = [
+      ["raise", "Raise"],
+      ["lower", "Lower"],
+      ["flatten", "Flatten"],
+      ["smooth", "Smooth"],
+      ["paint", "Paint ground"],
+    ] as const;
+    if (s.terrain.mode === "paint")
+      cards = cat.ground.map((g, i) => (
+        <Card key={g.id} on={s.item === String(i)} onClick={() => game.setItem(String(i))} title={g.name} sub={`${money(g.price)}/tile`} id={`ground-${g.id}`}>
+          <Swatch c={g.color} />
+          <Swatch c={g.alt} />
+        </Card>
+      ));
+    hint = "Drag on your lot (and up to 4 m around it). Ground under buildings stays put. One drag = one undo step.";
+    extra = (
+      <>
+        <div class="seg">
+          {modes.map(([m, label]) => (
+            <button class={s.terrain.mode === m ? "on" : ""} onClick={() => game.setTerrain({ mode: m })} data-testid={`terrain-${m}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <label>
+          Brush&nbsp;
+          <select value={String(s.terrain.radius)} onChange={(e) => game.setTerrain({ radius: Number((e.target as HTMLSelectElement).value) })}>
+            {[1, 2, 3, 5, 8].map((r) => (
+              <option value={String(r)}>{r} m</option>
+            ))}
+          </select>
+        </label>
+      </>
+    );
   } else if (s.tool === "sell") {
-    hint = "Click a door/window to sell it, or drag along walls to remove them. Full refund for now.";
+    hint = "Click a door, window, staircase or roof to sell it, or drag along walls to remove them. Full refund for now.";
+  } else if (s.tool === "eyedropper") {
+    hint = "Click any wall side, floor, door, window, stairs or roof to copy its style. Tip: Ctrl+click does this with any tool.";
   }
   return (
     <div class="buildpanel" data-testid="build-panel">
@@ -157,28 +325,15 @@ function BuildPanel({ game, s }: { game: Game; s: UIState }) {
           </button>
         ))}
         <div class="spacer" />
-        <span class="muted">{s.rooms ? `${s.rooms} room${s.rooms > 1 ? "s" : ""} on this lot` : "No rooms yet"}</span>
+        <span class="muted">
+          {levelName(s.level)}: {s.rooms ? `${s.rooms} room${s.rooms > 1 ? "s" : ""}` : "no rooms"}
+          {lot && lot.foundation ? ` · ${lot.foundation} m foundation` : ""}
+        </span>
       </div>
-      <div class="cards">{cards}</div>
+      {cards.length > 0 && <div class="cards">{cards}</div>}
       <div class="hintrow">
         <span class="muted">{hint}</span>
-        {s.tool === "room" && (
-          <label>
-            Floor:&nbsp;
-            <select value={s.roomFloor ?? ""} onChange={(e) => game.setRoomFloor((e.target as HTMLSelectElement).value || null)}>
-              <option value="">No floor</option>
-              {cat.floors.map((f) => (
-                <option value={f.id}>{f.name}</option>
-              ))}
-            </select>
-          </label>
-        )}
-        {s.tool === "floor" && (
-          <label>
-            <input type="checkbox" checked={s.floorFill} onChange={(e) => game.setFloorFill((e.target as HTMLInputElement).checked)} /> Fill whole room
-          </label>
-        )}
-        {(s.tool === "door" || s.tool === "window") && <span class="muted">Facing: {s.flip ? "flipped" : "normal"} (F)</span>}
+        {extra}
       </div>
     </div>
   );

@@ -1,5 +1,17 @@
 # Changelog
 
+## M2: Roofs, levels, stairs, decorating and terrain (tag `m2`)
+- **Levels:** basement plus up to 4 storeys (▲/▼ buttons or Page Up/Page Down). Upper floors must sit on walls below, with up to a 2 m overhang, so balconies and decks work. Floor outside the walls upstairs becomes a deck; railings close it off. The level you're editing is shown with everything above it hidden; in the basement the ground is hidden so you can see the dig.
+- **Foundations:** 0.5, 1 or 1.5 m stone plinth under the whole ground floor (lifts everything on the lot).
+- **Stairs:** straight wooden, straight stone, spiral and a glass elevator. Each climbs one level, cuts its own stairwell in the floor above, and needs floor at the top to step onto. R turns them; Sell removes them.
+- **Roofs:** 6 types (gable, hip, mansard, A-frame, shed, flat) with a pitch slider, eave overhang, ridge direction (R) and 6 materials (shingle, slate, metal, cedar shake, snow-dusted, tar-paper) in several colours. Drag to place one, click to restyle it, or **Auto-roof** to cover every building on the lot. Gable ends take the colour of the walls under them.
+- **Wallpaper tool:** 24 wall coverings (wood panelling, log, stone, brick, plaster, wallpaper, tile, Bavarian painted plaster, half-timbering and more), each with colour swatches. Inside and outside of each wall are separate. Click one side, drag along a run, or tick "Whole room".
+- **Floors:** 24 floor coverings with swatches, including rubber matting for boot rooms.
+- **Eyedropper:** Ctrl+click (or the Eyedropper tab) copies any wall side, floor, door, window, stairs or roof style.
+- **Terrain tools:** raise, lower, flatten, smooth, and paint ground (snow, packed snow, gravel, stone, grass, path, dirt). Works on your lot plus 4 m around it, never under buildings. One drag = one undo step.
+- All new content is data (`data/wallCoverings.json`, `roofs.json`, `stairs.json`, `ground.json`).
+- Tests: 35 unit tests (14 new for M2) and 2 Playwright tests. The new one builds a two-storey house with stairs, wallpaper, auto-roof, foundation and terrain through the UI.
+
 ## M1: Village, lots, walls, rooms, floors, doors and windows (tag `m1`)
 - Vite + TypeScript + Three.js + Preact project. The game rules in `src/core` have no rendering code, so the tests can check them directly.
 - Procedural 256 × 256 m village: 40 flat lots laid out in rows with streets, 2 lots pre-owned, the rest for sale. Surrounding valley walls, a mountain range to the north, and about 2,000 low-poly pines.

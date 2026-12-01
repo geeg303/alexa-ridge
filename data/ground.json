@@ -1,0 +1,12 @@
+{
+  "$comment": "Terrain paint (ground cover). ids are stored per tile as indexes into this list, so only append.",
+  "ground": [
+    { "id": "snow", "name": "Fresh snow", "color": "#f6f8fc", "alt": "#e6edf7", "price": 1 },
+    { "id": "packed", "name": "Packed snow", "color": "#e3e2df", "alt": "#d6d3cc", "price": 1 },
+    { "id": "street", "name": "Plowed street", "color": "#ddd8cf", "alt": "#cfc8bc", "price": 2 },
+    { "id": "gravel", "name": "Gravel", "color": "#a59d90", "alt": "#958d80", "price": 2 },
+    { "id": "stone", "name": "Rock", "color": "#8f8b85", "alt": "#7b7771", "price": 3 },
+    { "id": "grass", "name": "Winter grass", "color": "#9aa274", "alt": "#8a9266", "price": 2 },
+    { "id": "dirt", "name": "Frozen dirt", "color": "#8a6f55", "alt": "#7a6049", "price": 1 }
+  ]
+}
