@@ -1,0 +1,61 @@
+:root {
+  --wood: #6b4426;
+  --wood-d: #4a2e19;
+  --cream: #fbf6ec;
+  --gold: #f2b23a;
+  --ink: #2a2420;
+  --muted: #7d7166;
+  --red: #c9463d;
+  --green: #3f9a5e;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  color: var(--ink);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #bcd6ee; }
+#view { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; outline: none; }
+#ui { position: fixed; inset: 0; pointer-events: none; }
+.ui > * { pointer-events: auto; }
+button { font: inherit; cursor: pointer; border: 1px solid #d8cbb6; background: var(--cream); color: var(--ink); border-radius: 8px; padding: 5px 10px; }
+button:hover:not(:disabled) { background: #fff; border-color: var(--gold); }
+button:disabled { opacity: 0.45; cursor: default; }
+button.primary { background: var(--gold); border-color: #d29a2a; font-weight: 600; }
+.spacer { flex: 1; }
+.muted { color: var(--muted); font-size: 13px; }
+
+.topbar { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+  background: linear-gradient(#7a4f2d, var(--wood-d)); color: var(--cream); box-shadow: 0 2px 10px rgba(0,0,0,.25); }
+.topbar button { padding: 4px 9px; }
+.brand { font-weight: 700; font-size: 18px; letter-spacing: .5px; }
+.brand .logo { color: var(--gold); }
+.money { background: rgba(0,0,0,.25); padding: 4px 12px; border-radius: 999px; font-weight: 700; font-variant-numeric: tabular-nums; color: #b8f0c4; }
+.where { opacity: .85; font-size: 14px; }
+.seg { display: flex; }
+.seg button { border-radius: 0; margin-left: -1px; }
+.seg button:first-child { border-radius: 8px 0 0 8px; }
+.seg button:last-child { border-radius: 0 8px 8px 0; }
+.seg button.on, .tabs button.on, .card.on { background: var(--gold); border-color: #d29a2a; }
+
+.lotpanel { position: absolute; top: 60px; right: 12px; width: 300px; background: rgba(251,246,236,.96); border: 2px solid var(--wood);
+  border-radius: 14px; padding: 12px 16px; box-shadow: 0 6px 20px rgba(0,0,0,.2); }
+.lotpanel h2 { margin: 2px 0 6px; font-size: 18px; color: var(--wood-d); }
+.lotpanel .owned { color: #b37b12; }
+.lotpanel .help { font-size: 12px; color: var(--muted); border-top: 1px solid #e6dccb; padding-top: 8px; margin-bottom: 0; }
+
+.buildpanel { position: absolute; left: 12px; right: 12px; bottom: 12px; background: rgba(251,246,236,.97); border: 2px solid var(--wood);
+  border-radius: 14px; padding: 8px 10px; box-shadow: 0 6px 20px rgba(0,0,0,.22); }
+.tabs { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+.cards { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; min-height: 92px; }
+.card { width: 118px; min-width: 118px; text-align: left; padding: 6px 8px; border-radius: 10px; }
+.card .sw { display: flex; gap: 4px; margin-bottom: 4px; }
+.card .t { font-size: 13px; font-weight: 600; line-height: 1.15; }
+.card .s { font-size: 12px; color: var(--muted); }
+.swatch { display: inline-block; width: 28px; height: 28px; border-radius: 6px; border: 1px solid rgba(0,0,0,.2); }
+.swatch.erase { background: #fff; color: var(--red); text-align: center; line-height: 26px; }
+.hintrow { display: flex; gap: 16px; align-items: center; margin-top: 6px; font-size: 13px; }
+.hintrow select { font: inherit; }
+
+.preview { position: fixed; pointer-events: none !important; background: rgba(42,36,32,.9); color: #b8f0c4; padding: 3px 9px; border-radius: 8px;
+  font-size: 13px; font-weight: 600; white-space: nowrap; }
+.preview.bad { color: #ffb4ad; }
+.toast { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); background: rgba(42,36,32,.92); color: var(--cream);
+  padding: 8px 16px; border-radius: 999px; font-size: 14px; }

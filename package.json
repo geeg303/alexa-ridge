@@ -1,0 +1,41 @@
+{
+  "name": "alexa-ridge",
+  "version": "0.1.0",
+  "description": "Alexa Ridge: ski resort tycoon / village builder",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "typecheck": "tsc --noEmit",
+    "check": "tsc --noEmit && vitest run && vite build && playwright test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/geeg303/alexa-ridge.git"
+  },
+  "license": "UNLICENSED",
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/geeg303/alexa-ridge/issues"
+  },
+  "homepage": "https://github.com/geeg303/alexa-ridge#readme",
+  "dependencies": {
+    "preact": "^11.2.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@preact/preset-vite": "^2.10.6",
+    "@types/node": "^26.6.11",
+    "@types/three": "^0.187.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  },
+  "private": true
+}
