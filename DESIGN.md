@@ -321,7 +321,7 @@ A daily ledger tracks:
 ---
 
 ## 12. Decisions (answered by Gianna)
-1. **Code and play-testing:** private GitHub repo `geeg303/alexa-ridge`. The box serves the latest build on the LAN at **http://192.168.1.242:5180**, from a small static web container that serves `dist/`. It gets a Homepage tile on both dashboards and an Uptime Kuma check. Each milestone is rebuilt and redeployed there.
+1. **Code and play-testing:** private GitHub repo `geeg303/alexa-ridge`. Gianna play-tests on her Windows PC: she pulls the repo and runs `npm install` then `npm run dev` (the README has PowerShell steps). Each milestone is a git tag (`m1`, `m2`, ...) and a GitHub release whose notes include play-test steps. Nothing is hosted on the box.
 2. **Look and camera:** flat-shaded low-poly with warm alpine colors. Sims 2-style camera: orbit and zoom, with Q/E rotating in 90° steps.
 3. **Map scale:** one village map of about 40 lots at the base of one big mountain (sections 4.1 and 9).
 4. **Title:** *Alexa Ridge*.
