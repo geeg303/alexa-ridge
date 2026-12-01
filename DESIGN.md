@@ -1,0 +1,353 @@
+# Ski Resort Tycoon: Design Document
+
+Working title: **Alpenglow Village** (placeholder, to be decided). This is an original ski-resort tycoon and village builder. The mountain and the base village are both player-built, and the building mode, modeled on the Build and Buy modes of The Sims 2, is the heart of the game. No real resort names, trademarks or copied assets are used: everything is original and generated as low-poly geometry in code.
+
+Status: **design draft, not yet approved**. No code exists until Gianna answers the open questions (section 12) and approves this design.
+
+---
+
+## 1. Goals and non-goals
+
+**Goals**
+- Deep, satisfying, piece-by-piece construction: walls, rooms, levels, roofs, surfaces and furniture, all on a grid.
+- Buildings do real work. What a building *is* (hotel, restaurant, shop) comes from its rooms and objects, not from a prefab label.
+- Content is pure data: a new wall covering, door, sofa or lift type means adding a JSON or TS data entry, with no engine code.
+- A simulation that is deterministic, tested and independent of rendering.
+- Runs in a desktop browser at 60 fps for a village of about 30 built lots and about 500 guests (target hardware: a mid-range laptop iGPU).
+
+**Non-goals for v1**
+- Multiplayer, mobile and touch controls, and summer mode (a later stretch goal).
+- Photoreal art. The look is flat-shaded low-poly with a warm, painterly color palette.
+- Individual Sims-style guests with personalities. Guests are lightweight agents driven by needs.
+
+---
+
+## 2. Tech stack
+
+| Area | Choice | Why |
+|---|---|---|
+| Language/build | TypeScript (strict) + Vite | As requested; fast HMR |
+| 3D | Three.js | As requested; `InstancedMesh` + merged chunk geometry for performance |
+| UI panels | **Proposal: Preact (3 KB) + plain CSS** (alternative: hand-written DOM) | Catalogs, tabs, info panels and reports are a lot of UI. Preact keeps it manageable and stays tiny. *Needs your OK (Q5).* |
+| State | Plain TS world model + command pattern | Undo/redo, save/load and testing all fall out of it |
+| Tests | Vitest (core logic), Playwright (smoke) | As requested |
+| Save | `localStorage` (autosave + 3 slots) + JSON export/import | As requested; versioned with migrations |
+| Lint/format | ESLint + Prettier | Consistency |
+
+No external asset downloads. Every mesh is built from data "model recipes" (section 5.6).
+
+---
+
+## 3. Architecture
+
+```
+src/
+  core/        # PURE TS: no three.js, no DOM. Fully unit-tested.
+    math/        grid coords, geometry, seeded RNG
+    world/       World state: terrain, lots, levels, walls, floors, openings, roofs, objects, paths
+    commands/    Every edit is a Command {apply, revert, cost}: undo/redo + cost preview
+    build/       wall graph, room detection, roof generation, validation
+    catalog/     loads + validates data files (schema-checked at startup and in tests)
+    business/    derives business type from rooms/objects; prices, hours, staff
+    mountain/    trails, auto difficulty rating, lifts, snow
+    sim/         clock, weather, guests (needs, decisions), pathfinding, economy ledger
+    save/        serialize / deserialize / migrations
+  render/      # three.js: reads World, never mutates it
+    terrain/  buildings/ (chunked mesh builders)  objects/ (instancing)  guests/  overlays/  camera/
+  ui/          # Preact: top bar, mode switcher, catalog, info panels, reports
+  tools/       # input → tool → Command (wall tool, room tool, place object, etc.)
+data/          # ALL content: coverings, doors, windows, roofs, objects, lifts, businesses, room types, starter buildings
+tests/  e2e/
+```
+
+**Rules**
+- `core/` never imports `render/` or `ui/`; this is enforced by an ESLint import rule.
+- The renderer keeps a "dirty set" from the world's change events and rebuilds only the affected chunk meshes.
+- The sim runs on a fixed tick (10 ticks per game-minute at 1× speed). Speeds are pause, 1×, 3× and 10×.
+
+---
+
+## 4. Spatial model (the core of build mode)
+
+### 4.1 Grid and units
+- 1 tile = 1 m × 1 m. A wall segment spans one tile edge (1 m). Each level is 3 m high, and a half wall is 1 m.
+- **Village map:** 256 × 256 tiles, holding about 40 lots of varying size (12 × 12 up to 40 × 40).
+- **Mountain:** a separate, larger heightmap (512 × 1024 cells at 4 m per cell) joined to the village at the base area. Lift base stations sit in the village.
+- Coordinates are integer **grid points** (tile corners). Walls connect adjacent grid points, either orthogonally or diagonally (diagonal = across one tile).
+
+### 4.2 Terrain
+- Heightmap at grid points; a tile's height is the average of its corners.
+- Each tile has a paint layer for ground material (snow, packed snow, gravel, stone, grass, dirt) and a snow-depth value for the sim.
+- **Tools:** raise, lower, flatten (to a clicked height), smooth, and paint. Brush sizes are 1, 3, 5 and 9.
+- Building on a lot auto-creates a **foundation platform**: walls on sloped ground sit on a foundation whose height is the highest corner. This matches The Sims 2 behavior and avoids leaning walls.
+
+### 4.3 Levels
+- `level` is an integer from −1 (basement) up to +4.
+- A floor at level *n* exists on a tile quarter when the player places one. Rooms on upper levels need floor tiles beneath them.
+- Platforms and decks are floor tiles without enclosing walls, and can have railings. Balconies are deck tiles that overhang the level below.
+
+### 4.4 Walls
+```ts
+WallSegment {
+  id, level, a: GridPoint, b: GridPoint,        // unit length; orthogonal or diagonal
+  kind: 'full' | 'half' | 'railing' | 'fence',  // style id from data for railing/fence
+  side: { front: CoveringId, back: CoveringId }, // per-side coverings (interior/exterior auto-resolved)
+  openings: OpeningId[]
+}
+```
+- **Wall tool:** drag between grid points to place a straight run, which becomes multiple unit segments. Shift snaps to 45°.
+- **Room tool:** drag a rectangle to place 4 runs, skipping any that already exist. Shift+drag deletes.
+- Overlapping or crossing walls are rejected. A diagonal and an orthogonal wall may meet only at grid points.
+- **Wall joins:** corner geometry is computed per grid point from its incident segments (mitred, like Sims walls), not stored.
+
+### 4.5 Room detection
+- Each tile is split into **4 triangles** (N, E, S, W quarters). Diagonal walls run along triangle edges, so this exactly represents spaces split diagonally.
+- **Flood-fill** over the triangles on each level. Wall segments, and the level's outer boundary, block movement between adjacent triangles.
+- Any component that doesn't touch the lot boundary is an **enclosed room**. Recomputing is incremental: only components touching the edited walls are re-flooded.
+- Each room stores: id, level, triangle set, area (m²), bounding box, adjacent rooms (via doors), assigned **room type** (data-driven), and cached **quality** (section 7.3).
+- **Room type** is player-assigned through a room-info click. The game also suggests one from the room's contents (beds → guest room).
+
+### 4.6 Openings (doors and windows)
+```ts
+Opening { id, wallRun: SegmentId[], defId, offset, swatch, flip }
+```
+- The opening definition gives the width in segments (1–4), the height, the sill height, whether it's a door (passable, adds a nav link) or a window (light and view), and a model recipe.
+- Openings are placed on full walls only. Skylights are roof openings, and dormers are roof features.
+- Validation: openings can't overlap, a door needs floor on both sides, and a garage door needs exterior access.
+
+### 4.7 Floors and coverings
+- Floor coverings are set **per tile quarter** (so diagonal rooms paint cleanly), with a "fill room" mode.
+- Wall coverings are set **per segment side**, with a "fill room" mode (all inward-facing sides of a room) and an exterior-only mode.
+- Bavarian facades are exterior coverings: painted plaster with trim patterns, and half-timbering with decals that are generated procedurally from a seed plus a palette.
+
+### 4.8 Stairs and elevators
+- Stairs are objects with a 1 × 4 footprint (straight) or 2 × 2 (switchback, L-shape) that connect level *n* and *n+1*. Placing them cuts a stair hole in the floor above automatically.
+- Elevators are a 2 × 2 shaft object placed on every level they serve, and they connect vertically.
+- Both add **nav links** between levels.
+
+### 4.9 Roofs
+```ts
+Roof { id, level, rect | polygon, type: 'gable'|'hip'|'mansard'|'aframe'|'shed'|'flat', pitch: 15–60°, eave: 0–1 m, ridgeDir, material, snowCover: auto }
+```
+- **Manual tool:** drag a rectangle, choose a type and pitch, and rotate the ridge.
+- **Auto-roof:** take the union of the topmost walled footprint, decompose it into rectangles (greedy maximal rectangles), and put a hip or gable on each. Overlapping roof meshes are left to intersect visually, the way Sims roofs do.
+- Roof features: chimneys, dormers and skylights are objects that snap onto roof planes.
+- Roof snow cover is driven by the weather sim (section 9), using a vertex-color blend.
+
+### 4.10 Structural extras
+Columns, arches, beams, timber framing, porches, awnings and chimneys are **objects with snapping modes**: snap to grid points, snap to wall tops, or snap to roof edge. They need no special engine code.
+
+### 4.11 Camera and visibility
+- **Orbit:** right mouse drag. **Pan:** middle mouse or WASD. **Zoom:** scroll wheel. Q/E rotate 90° steps; holding Alt allows free rotation.
+- **Levels:** Page Up / Page Down. Levels above the active one are hidden.
+- **Walls:** Up / **Cutaway** / Down, toggled with the `C` key. Cutaway lowers to half height any wall segment whose front face points toward the camera and that has a room behind it.
+- **Views:** "Village view" (the whole map, lot outlines, overview camera) and "Lot edit" (camera clamped to one lot, build tools enabled). Mountain mode has its own camera bounds.
+
+---
+
+## 5. Data model and content (data-only extensibility)
+
+All content lives in `data/*.json`. Each file is validated against a TS type and a runtime schema at load time; Vitest runs the same validation, so a typo in a data file fails the tests.
+
+### 5.1 Coverings
+`data/wallCoverings.json`, `data/floorCoverings.json`:
+`{ id, name, category, price, beauty, material: MaterialRecipe, swatches: [...], tags }`
+
+**Launch target: 24 wall coverings and 24 floor coverings.** Examples:
+- **Wood and log:** knotty pine, log round, barn board
+- **Stone and brick:** river stone, slate, brick
+- **Plaster:** plain, Bavarian painted plaster
+- **Wallpaper:** 6 wallpapers
+- **Tile:** subway tile, mosaic
+- **Floors:** carpets, rubber mat (boot-safe), heated stone
+
+### 5.2 Openings
+- **Doors (16):** single, double, French, sliding glass, barn, garage, automatic, arched, Dutch, and more.
+- **Windows (22):** small, tall, picture, bay, arched, round, transom, shuttered alpine, dormer, skylight, and more.
+
+### 5.3 Roof materials
+Shingle, slate, standing-seam metal, cedar shake and copper. Each can be snow-dusted.
+
+### 5.4 Objects (Buy mode)
+**Launch target: 150+ objects.**
+```ts
+ObjectDef {
+  id, name, price, upkeep, catalog: { room: RoomTag[], func: FuncTag },
+  footprint: [w, d], height, placement: 'grid'|'free'|'wall'|'ceiling'|'counter'|'roof'|'gridPoint',
+  stats: { comfort?, beauty?, light?, capacity?, hygiene?, fun?, warmth? },
+  provides: Capability[],      // e.g. 'sleep', 'checkin', 'sell:retail', 'cook', 'serve', 'rent:skis', 'toilet', 'boot-dry'
+  slots?: { seats?: n, serviceSpots?: [...] },  // where guests/staff stand or sit
+  swatches: Swatch[],
+  model: ModelRecipe
+}
+```
+
+### 5.5 Business, room-type and lift data
+- `data/roomTypes.json`: required and recommended capabilities, quality weights and allowed businesses.
+- `data/businesses.json`: detection rules, default price ranges, staff roles, opening hours.
+- `data/lifts.json`: capacity, speed, cost, maintenance needs.
+
+### 5.6 Procedural models ("model recipes")
+Every mesh is a small **data recipe**: a list of primitives (box, cylinder, cone, sphere, wedge, torus, and lathe or extrude profiles), each with a transform and a material slot. The material slot maps to the chosen swatch.
+
+Example recipe for a stool: a cylinder seat plus 4 angled cylinder legs, with materials `{seat: swatch.primary, legs: swatch.secondary}`.
+
+A builder turns the recipe into a single `BufferGeometry` (vertex colors, flat-shaded) and caches it by recipe and swatch. Repeated objects render as one `InstancedMesh`.
+
+This keeps "add a new sofa" a pure data edit, and keeps the download tiny. An in-game **recipe preview page** (dev-only) shows every catalog item for visual QA.
+
+### 5.7 Starter buildings and blueprints
+- A blueprint is a lot-relative snapshot of walls, floors, openings, roofs, objects and coverings. It is plain JSON, so starter buildings are just blueprints shipped in `data/blueprints/`.
+- **Launch target: 10 starter buildings.** Examples: a small chalet, A-frame cabin, 3-story alpine hotel, café, ski rental shop, après bar, ticket office, staff dorm, mid-mountain lodge and a gondola base station shell.
+- The player can save any building as a blueprint and place copies, with a cost preview and a terrain/fit check.
+
+---
+
+## 6. Commands, undo/redo, cost
+
+```ts
+interface Command { label; cost(world): Money; validate(world): Issue[]; apply(world): void; revert(world): void }
+```
+- Every tool produces Commands, and a drag produces one composite Command.
+- **History:** stores 200 Commands and supports Ctrl+Z / Ctrl+Y. Undoing a purchase refunds it in full, but only within the same build session (Sims-style). Selling an object later refunds less, depreciating to 85% after 1 game-day.
+- **Cost preview:** the ghost preview shows `cost(world)` and any issues live. Red means you can't afford it or the placement is invalid.
+- **Eyedropper (Ctrl+click):** picks a wall, floor, object or covering plus its swatch into the active tool.
+- **Hand tool:** move or rotate a placed object as a move command, which costs nothing.
+
+---
+
+## 7. Business logic
+
+### 7.1 Derivation
+A building is a set of rooms connected by doors, or a union of walled components on one lot. Its business type is derived each time it is edited:
+```
+capabilities = union of objects' `provides` in valid rooms
+businesses.json rules, e.g.
+  restaurant(casual): rooms{kitchen, dining} + caps{cook, serve, register} + restroom
+  hotel(mid):         rooms{lobby, guestRoom×≥4} + caps{checkin, sleep} + restroom
+  luxury hotel:       hotel + avg room quality ≥ 70 + spa or fine dining in building
+```
+A building can host more than one business, for example a hotel with a ground-floor bar.
+
+### 7.2 Validation
+Validation warnings show as issue icons on rooms and buildings. Examples:
+- no entrance door
+- kitchen without a stove
+- guest room without a bed
+- no restroom in a public building
+- business without a register
+- stairs to nowhere
+
+### 7.3 Room quality
+```
+quality = clamp( Σbeauty(objects, coverings) / area-normalizer
+                 + lighting score (windows + lights vs area)
+                 + comfort coverage (seats/beds vs capacity)
+                 + cleanliness (sim) − crowding penalty, 0..100 )
+```
+Weights come per room type from `roomTypes.json`. Quality sets the price guests will accept and how much satisfaction they gain.
+
+### 7.4 Management
+Each business has a price level (or explicit prices for tickets and rooms), opening hours, and staff counts per role (front desk, cook, server, cashier, housekeeper, instructor, patroller, lift operator, groomer). Staff are abstract headcount with wages. If a role is understaffed, service slows down.
+
+---
+
+## 8. Village layout
+- **Lots:** buy a lot (the price depends on land value). Village view shows them as buyable plots. The starting map has a few pre-owned lots plus a free base area.
+- **Paths:** walkways, heated walkways (no snow-clearing cost, but they draw power), roads, parking, plazas, bridges and a covered bridge. These are path tiles on a separate layer, with auto-joined edges.
+- **Outdoor amenities:** ice rink, event plaza, tubing hill, terrain park, gondola base, shuttle stop. These are larger multi-tile objects with businesses attached.
+- **Outdoor decor:** lamps, pines, benches, fire pits, fountains, signs, holiday lights. All are objects. Fountains switch to their frozen variant when the temperature is below 0 °C.
+- **Overlays:** guest traffic (heatmap from the sim), appeal/land value (beauty diffusion), noise, and walking distance to the nearest lift base. These are computed in `core/` as grids, drawn as a colored terrain overlay.
+
+---
+
+## 9. Mountain mode
+- **Terrain:** procedural, using ridged fBm noise with an erosion pass. Its seed is chosen at new game and can be shown. Includes tree-line and forest density maps.
+- **Trails:** paint a polyline with a width. Difficulty is auto-rated from the 90th-percentile slope along the trail: green < 15°, blue < 25°, black < 35°, double black above that. Narrow trails, or trails through dense trees, rate harder. The player can override the rating, and guests trust the sign.
+- **Lifts:**
+  - **Types:** magic carpet, T-bar, fixed double/quad, detachable quad/six-pack and gondola.
+  - **Placement:** place the base and top stations, and towers auto-place along the terrain.
+  - **Stats:** capacity (guests per hour) and ride time come from the data and the lift's length.
+  - **Queues:** visible lines that guests wait in.
+- **Operations:**
+  - **Snowmaking:** guns on trails cost water, power and time, and only work when it's cold.
+  - **Grooming:** assign snowcats to trails nightly. Grooming improves trail quality.
+  - **Avalanche control:** risk on steep terrain after storms. Closing or controlling terrain costs staff time.
+  - **Lift breakdowns:** happen randomly, scaled by age and maintenance budget.
+- **Ski network graph:** trails and lifts form a directed graph that guest pathfinding runs on.
+
+---
+
+## 10. Simulation
+
+### 10.1 Time and weather
+- **Time:** a day runs 8:00–22:00 active, with nights fast-forwarded. The season has a player-set opening and closing date.
+- **Weather:** a daily Markov model (clear / cloudy / snow / storm / warm spell) with temperature and snowfall. Powder days boost arrivals. Storms close upper lifts.
+- **Seasons:** v1 is winter, with spring melt reducing snow depth. Summer is a stretch goal.
+
+### 10.2 Guests
+- **Arrival:** by car (needs parking) or shuttle, with a daily volume driven by resort rating, weather, price level and lodging capacity.
+- **Archetypes:** family, beginner, intermediate, expert, luxury, budget.
+- **Attributes:** skill, budget, lodging (a booked room, or a day visitor) and needs (energy, hunger, warmth, fun, bathroom, shopping), each 0–100 and decaying at rates that depend on activity.
+- **Decisions:** a utility AI scores candidate actions (ski a trail at my level, eat at a nearby restaurant, warm up at a lodge, shop, go to my room, leave). Scores weigh need urgency, quality, price vs. budget, and travel and queue time.
+- **Pathfinding:** hierarchical A*.
+  - **Village:** coarse A* on the tile grid (paths preferred; snow and deep snow slow).
+  - **Inside buildings:** per-level triangle grid, with door and stair nav links.
+  - **Mountain:** Dijkstra on the trail/lift graph.
+  - **Caching:** paths are cached per (from-zone, to-zone) and invalidated by build edits.
+- **Rendering:** guests are instanced capsule-and-ski figures with skill-colored jackets. Up to about 500 are rendered and the rest are simulated statistically, using a level-of-detail scheme that runs off-screen guests at a coarser time step.
+
+### 10.3 Satisfaction and rating
+Each guest's satisfaction is a running score built from met needs, quality, price fairness, crowding and queue time. The resort rating (0–5 stars) is an exponential moving average of departing guests' satisfaction, plus snow, terrain variety and village appeal. The rating drives future demand.
+
+### 10.4 Economy
+A daily ledger tracks:
+- **Income:** lift tickets, season passes (sold before the season, which adds to the visitor base), room nights, food, retail, rentals and ski school.
+- **Costs:** wages, upkeep (objects plus buildings by area), utilities (snowmaking, heated paths), loans with interest, and land purchases.
+- **Reports:** daily, weekly and seasonal profit and loss.
+- **Bankruptcy:** happens below a debt limit, after a warning period.
+
+---
+
+## 11. UI
+- **Top bar:** money (with a +/− flash), date and time, weather icon and temperature, guest count, star rating, and speed controls.
+- **Mode switcher:** Live / Build / Buy / Mountain. Village view vs Lot edit is toggled with `Tab`.
+- **Build tabs:** walls, rooms, floors, doors, windows, roofs, stairs, structure, terrain, paths, decorate.
+- **Buy catalog:** filter by room or by function. Item cards show a rendered thumbnail (generated from the recipe into an offscreen canvas), price, key stats and swatch dots.
+- **Info panels:** click a building, room, object, guest, lift or trail.
+- **Reports:** finances (charts), guest satisfaction breakdown, businesses table and lift stats.
+- **Keyboard:** WASD/QE camera, Page Up/Down levels, C cutaway, Ctrl+Z/Y undo/redo, Delete to sell, R to rotate, Esc to cancel the tool, Space to pause, 1/2/3 for speed.
+
+---
+
+## 12. Open questions for Gianna
+Asked in Discord; the answers get recorded here.
+1. Where the code lives and how you play-test.
+2. Visual style and camera feel.
+3. Map scale: one village with lots, or a bigger multi-area map.
+4. Game title.
+5. Whether to use Preact for UI panels vs hand-written DOM.
+
+---
+
+## 13. Milestones
+Each milestone ends running, with tests passing and a commit, plus a short summary and play-test steps. Then it waits for your go-ahead.
+
+| # | Scope | "Done" means |
+|---|---|---|
+| **M1** | Project scaffold, village terrain, camera, lot system (buy/enter lot), wall + room tool (incl. diagonals, half walls, fences), floors, doors and windows (initial ~6 of each), cutaway view, undo/redo, cost preview | Playwright: load → enter lot → draw room → place door + window → undo/redo works. Vitest: wall graph, room detection incl. diagonals, commands |
+| **M2** | Roofs (manual + auto, 6 types), levels/stairs/elevator/foundations/basement/decks/balconies, decorate tools (24 wall + 24 floor coverings, swatches, eyedropper), terrain tools | Build a 2-story chalet with a gable roof and painted facade |
+| **M3** | Buy mode: catalog UI, 150+ objects from recipes, placement modes, hand tool, sell; room types + detection hints; blueprints + 10 starter buildings; save/load + export/import | Furnish a café; save → reload → identical world (round-trip test) |
+| **M4** | Business derivation + validation, prices/hours/staff, village paths, outdoor amenities + decor | Hotel/restaurant/shop detected and validated with issue icons |
+| **M5** | Mountain terrain, trail painting + auto rating, 5 lift types with towers and queues, snowmaking/grooming placeholders | Build a lift + 3 trails rated correctly (unit tests on slope rating) |
+| **M6** | Guests (needs, utility AI, hierarchical pathfinding), economy loop, room quality | Guests arrive, ski, eat, sleep; money moves; deterministic sim test with seed |
+| **M7** | Weather, seasons, breakdowns, avalanche control, reports, overlays | A full season plays out with reports |
+| **M8** | Polish: sound (procedural WebAudio), tutorial, balancing, content expansion, performance pass | Content targets met, 60 fps target on reference scene |
+
+---
+
+## 14. Risks and mitigations
+- **Build-mode complexity (walls, rooms, roofs):** a large unit-test suite around the triangle flood-fill and wall joins; ship features incrementally behind tool flags.
+- **Performance:** chunked merged geometry per lot and level, instancing, and simulation level-of-detail for guests. A frame-time overlay in the dev build.
+- **Content volume (150+ objects):** the recipe system plus a dev preview page. Content is authored in batches per milestone.
+- **Scope creep:** strict milestone gates; summer mode and extras go to TODO.md.
