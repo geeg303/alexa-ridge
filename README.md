@@ -8,10 +8,8 @@ An original ski resort tycoon and village builder, built with TypeScript, Vite, 
 ```powershell
 winget install OpenJS.NodeJS.LTS
 winget install Git.Git
-winget install GitHub.cli
 # close and reopen PowerShell so the new commands are found, then:
-gh auth login
-gh repo clone geeg303/alexa-ridge $HOME\alexa-ridge
+git clone https://github.com/geeg303/alexa-ridge $HOME\alexa-ridge
 ```
 
 ### Each new milestone

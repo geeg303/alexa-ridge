@@ -321,7 +321,7 @@ A daily ledger tracks:
 ---
 
 ## 12. Decisions (answered by Gianna)
-1. **Code and play-testing:** private GitHub repo `geeg303/alexa-ridge`. Gianna play-tests on her Windows PC: she pulls the repo and runs `npm install` then `npm run dev` (the README has PowerShell steps). Each milestone is a git tag (`m1`, `m2`, ...) and a GitHub release whose notes include play-test steps. Nothing is hosted on the box.
+1. **Code and play-testing:** public GitHub repo `geeg303/alexa-ridge`. Gianna play-tests on her Windows PC: she pulls the repo and runs `npm install` then `npm run dev` (the README has PowerShell steps). Each milestone is a git tag (`m1`, `m2`, ...) and a GitHub release whose notes include play-test steps. Nothing is hosted on the box.
 2. **Look and camera:** flat-shaded low-poly with warm alpine colors. Sims 2-style camera: orbit and zoom, with Q/E rotating in 90° steps.
 3. **Map scale:** one village map of about 40 lots at the base of one big mountain (sections 4.1 and 9).
 4. **Title:** *Alexa Ridge*.
