@@ -941,7 +941,7 @@ export class Game {
         s.after.set(i, a);
       }
     }
-    updateTerrainMesh(this.terrainMesh, this.world);
+    updateTerrainMesh(this.terrainMesh, this.world, { x0: p.x - r - 2, y0: p.z - r - 2, x1: p.x + r + 2, y1: p.z + r + 2 });
   }
   private endStroke(e: Ptr): void {
     const s = this.stroke!;

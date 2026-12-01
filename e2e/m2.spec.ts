@@ -17,6 +17,7 @@ async function drag(page: Page, a: Pt, b: Pt) {
 }
 
 test("two-storey chalet with stairs, wallpaper, auto-roof and terrain", async ({ page }) => {
+  test.setTimeout(240_000); // CI renders in software; this test does a lot of building
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));

@@ -30,15 +30,19 @@ export function buildTerrainMesh(world: World): THREE.Mesh {
 }
 
 /** Re-reads heights and ground cover into the terrain mesh (after terrain tools / undo). */
-export function updateTerrainMesh(m: THREE.Mesh, world: World): void {
+export function updateTerrainMesh(m: THREE.Mesh, world: World, area?: { x0: number; y0: number; x1: number; y1: number }): void {
   const t = world.terrain;
   const n = t.size + 1;
+  const X0 = Math.max(0, Math.floor(area?.x0 ?? 0)),
+    Y0 = Math.max(0, Math.floor(area?.y0 ?? 0)),
+    X1 = Math.min(n - 1, Math.ceil(area?.x1 ?? n - 1)),
+    Y1 = Math.min(n - 1, Math.ceil(area?.y1 ?? n - 1));
   const pos = m.geometry.getAttribute("position") as THREE.BufferAttribute;
   const clr = m.geometry.getAttribute("color") as THREE.BufferAttribute;
   const ground = world.catalog.ground;
   const c = new THREE.Color();
-  for (let y = 0; y < n; y++)
-    for (let x = 0; x < n; x++) {
+  for (let y = Y0; y <= Y1; y++)
+    for (let x = X0; x <= X1; x++) {
       const i = y * n + x;
       pos.setXYZ(i, x, t.h(x, y), y);
       const g = ground[t.groundAt(Math.min(x, t.size - 1), Math.min(y, t.size - 1))] ?? ground[0];
