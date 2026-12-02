@@ -89,10 +89,87 @@ export interface DayLedger {
   satSum: number; // sum of departing guests' satisfaction (avg = satSum / departed)
   peak: number; // most guests at once
   rides: number;
+  /** M7: the day's weather and snow (copied from SimState.weather at the end of the day) */
+  weather?: WeatherKind;
+  tempHigh?: number;
+  snowfall?: number; // cm of new snow that day
+  breakdowns?: number;
+  closures?: number; // trails closed for avalanche risk or thin snow
   rooms?: number; // lodging rooms occupied that night
   rating?: number; // resort rating at the end of the day
   complaints: Record<string, number>;
   praise: Record<string, number>;
+}
+
+// ---------------------------------------------------------------- M7: weather, snow, operations, seasons
+export type WeatherKind = "clear" | "cloudy" | "snow" | "storm" | "warm";
+export interface WeatherDay {
+  kind: WeatherKind;
+  tempHigh: number; // deg C
+  tempLow: number; // overnight before this day
+  snowfall: number; // cm falling during the night before + the day
+  wind: number; // km/h, gusts close exposed lifts above data/weather.json windClose
+}
+/** Snow surface on a trail, best to worst for skiing. */
+export type SnowSurface = "powder" | "groomed" | "packed" | "icy" | "slush" | "bare";
+export interface TrailSnow {
+  depth: number; // cm base
+  fresh: number; // cm of ungroomed new snow on top
+  surface: SnowSurface;
+  /** 0..1 avalanche risk (steep trails after heavy snow); >= weather.avalanche.closeAt closes the trail until controlled */
+  risk: number;
+  /** why it's closed today (null = open); set each morning: "thin snow", "avalanche risk", "storm", or the player closed it */
+  closed: string | null;
+}
+export interface LiftOps {
+  built: number; // season day it was first seen (age counts from here)
+  condition: number; // 0..100, falls with use, maintenance budget restores it
+  /** broken down: back in service at this tick (same day), with the reason shown */
+  broken: { until: number; why: string } | null;
+  /** closed today by weather (wind / storm on upper lifts), null = running */
+  closed: string | null;
+  breakdowns: number; // this season
+  downtime: number; // minutes out of service this season
+}
+export interface Ops {
+  maintenance: 0 | 1 | 2; // low / normal / high: lift breakdown chance and repair speed, daily cost
+  avalancheControl: boolean; // ski patrol blasts risky slopes each morning (costs per trail, opens by 11:00)
+  seasonPass: number; // price; passes are sold before the season starts
+  snowmaking: boolean; // run the guns overnight when it's cold enough
+}
+export interface SeasonReport {
+  year: number;
+  days: number;
+  guests: number; // day visits + lodger nights
+  passHolders: number;
+  income: Record<string, number>;
+  costs: Record<string, number>;
+  net: number;
+  bestDay: { day: number; net: number } | null;
+  worstDay: { day: number; net: number } | null;
+  startRating: number;
+  endRating: number;
+  avgSatisfaction: number; // 0..100
+  powderDays: number;
+  stormDays: number;
+  snowfall: number; // cm total
+  breakdowns: number;
+  avalancheClosures: number; // trail-days
+  complaints: Record<string, number>; // season totals
+  praise: Record<string, number>;
+}
+/** Something worth telling the player (shown as a toast and in the report feed). */
+export interface Alert {
+  t: number; // day * 1440 + minute
+  kind: "weather" | "lift" | "avalanche" | "money" | "season" | "info";
+  text: string;
+  bad: boolean;
+}
+export interface Season {
+  year: number; // 1-based season number
+  day: number; // 1-based day of the season (SimState.day keeps counting across seasons)
+  length: number; // days (data/weather.json season.length)
+  start: string; // "MM-DD" opening date
 }
 
 export interface SimState {
@@ -112,6 +189,18 @@ export interface SimState {
   pending: [number, "day" | "lodging"][];
   today: DayLedger;
   history: DayLedger[]; // finished days, newest last, at most 60
+  // ---- M7 (optional so older saves load; sim.ts fills them in)
+  season?: Season;
+  weather?: WeatherDay; // today
+  forecast?: WeatherDay[]; // the next 3 days (the RNG for them is already drawn, so the forecast is exact)
+  snow?: Record<string, TrailSnow>; // by trail id
+  liftOps?: Record<string, LiftOps>; // by lift id
+  ops?: Ops;
+  passHolders?: number; // season pass holders this season (they ski without buying tickets)
+  reports?: SeasonReport[]; // finished seasons, newest last
+  alerts?: Alert[]; // newest last, at most 40
+  /** set when a season just ended: the UI shows its report until the player dismisses it */
+  showReport?: number | null; // season year
 }
 
 /** Minute of the day (0..1440) for a sim state. */

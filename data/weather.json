@@ -1,0 +1,49 @@
+{
+  "season": { "start": "12-01", "length": 120, "months": ["Dec", "Jan", "Feb", "Mar"] },
+  "kinds": {
+    "clear": { "name": "Sunny", "icon": "☀️", "arrivals": 1.05, "warmthDecay": 0.8 },
+    "cloudy": { "name": "Cloudy", "icon": "☁️", "arrivals": 1.0, "warmthDecay": 1.0 },
+    "snow": { "name": "Snowing", "icon": "🌨️", "arrivals": 0.95, "warmthDecay": 1.25 },
+    "storm": { "name": "Storm", "icon": "🌪️", "arrivals": 0.55, "warmthDecay": 1.7 },
+    "warm": { "name": "Warm spell", "icon": "🌤️", "arrivals": 1.0, "warmthDecay": 0.5 }
+  },
+  "transitions": {
+    "clear": { "clear": 0.45, "cloudy": 0.3, "snow": 0.15, "storm": 0.03, "warm": 0.07 },
+    "cloudy": { "clear": 0.3, "cloudy": 0.3, "snow": 0.3, "storm": 0.06, "warm": 0.04 },
+    "snow": { "clear": 0.25, "cloudy": 0.3, "snow": 0.3, "storm": 0.12, "warm": 0.03 },
+    "storm": { "clear": 0.2, "cloudy": 0.3, "snow": 0.4, "storm": 0.1, "warm": 0 },
+    "warm": { "clear": 0.4, "cloudy": 0.25, "snow": 0.05, "storm": 0, "warm": 0.3 }
+  },
+  "monthTemp": { "Dec": [-9, -1], "Jan": [-12, -3], "Feb": [-10, -1], "Mar": [-5, 4] },
+  "warmBonus": 7,
+  "springWarming": 0.08,
+  "snowfall": { "snow": [5, 22], "storm": [20, 55], "cloudy": [0, 3] },
+  "wind": { "clear": [5, 20], "cloudy": [10, 30], "snow": [10, 35], "storm": [45, 90], "warm": [5, 20] },
+  "windClose": 60,
+  "stormUpperLifts": 0.55,
+  "powderDay": 15,
+  "powderArrivals": 1.35,
+  "snow": {
+    "startBase": 45,
+    "minDepth": 25,
+    "settle": 0.25,
+    "meltPerDegree": 1.6,
+    "snowmakingPerGunNight": 4,
+    "snowmakingMaxTemp": -2,
+    "snowmakingCostPerGunNight": 60,
+    "icyAfterThaw": true
+  },
+  "surfaceQuality": { "powder": 1.0, "groomed": 0.9, "packed": 0.7, "icy": 0.4, "slush": 0.5, "bare": 0 },
+  "avalanche": { "minSlope": 30, "perCm": 0.02, "decay": 0.45, "closeAt": 0.5, "controlCostPerTrail": 400, "openAt": 660 },
+  "breakdowns": {
+    "basePerHour": [0.02, 0.008, 0.003],
+    "ageFactorPerSeason": 0.25,
+    "conditionLossPerDay": [6, 3, 1.5],
+    "conditionGainPerNight": [0, 2, 5],
+    "repairMinutes": [[90, 240], [60, 150], [30, 90]],
+    "repairCost": [4000, 2500, 1500],
+    "maintenancePerLiftDay": [0, 120, 300]
+  },
+  "seasonPass": { "default": 699, "min": 199, "max": 2499, "baseBuyers": 40, "perStar": 35, "fairAt": 699, "elasticity": 1.4, "visitsPerDay": 0.18 },
+  "bankruptcy": { "debtLimit": -500000, "graceDays": 14 }
+}
