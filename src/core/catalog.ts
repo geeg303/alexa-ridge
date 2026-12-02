@@ -13,6 +13,7 @@ import liftData from "../../data/lifts.json";
 import trailData from "../../data/trails.json";
 import guestData from "../../data/guests.json";
 import economyData from "../../data/economy.json";
+import weatherData from "../../data/weather.json";
 import { validateObjects, type ObjectDef, type ObjSwatch, type RoomTypeDef } from "./objectDefs";
 
 // every data/objects/*.json file contributes objects (sorted by file name for a stable catalog order)
@@ -190,6 +191,35 @@ export interface EconomyData {
   upkeep: { perFloorM2: number; snowGunPerDay: number; parkingFee: number };
   prices: { fallbackTicket: number };
 }
+export type WeatherKindId = "clear" | "cloudy" | "snow" | "storm" | "warm";
+export interface WeatherData {
+  season: { start: string; length: number; months: string[] };
+  kinds: Record<WeatherKindId, { name: string; icon: string; arrivals: number; warmthDecay: number }>;
+  transitions: Record<WeatherKindId, Record<WeatherKindId, number>>;
+  monthTemp: Record<string, [number, number]>;
+  warmBonus: number;
+  springWarming: number;
+  snowfall: Partial<Record<WeatherKindId, [number, number]>>;
+  wind: Record<WeatherKindId, [number, number]>;
+  windClose: number;
+  stormUpperLifts: number;
+  powderDay: number;
+  powderArrivals: number;
+  snow: { startBase: number; minDepth: number; settle: number; meltPerDegree: number; snowmakingPerGunNight: number; snowmakingMaxTemp: number; snowmakingCostPerGunNight: number; icyAfterThaw: boolean };
+  surfaceQuality: Record<"powder" | "groomed" | "packed" | "icy" | "slush" | "bare", number>;
+  avalanche: { minSlope: number; perCm: number; decay: number; closeAt: number; controlCostPerTrail: number; openAt: number };
+  breakdowns: {
+    basePerHour: [number, number, number];
+    ageFactorPerSeason: number;
+    conditionLossPerDay: [number, number, number];
+    conditionGainPerNight: [number, number, number];
+    repairMinutes: [[number, number], [number, number], [number, number]];
+    repairCost: [number, number, number];
+    maintenancePerLiftDay: [number, number, number];
+  };
+  seasonPass: { default: number; min: number; max: number; baseBuyers: number; perStar: number; fairAt: number; elasticity: number; visitsPerDay: number };
+  bankruptcy: { debtLimit: number; graceDays: number };
+}
 export interface PathDef {
   id: string;
   name: string;
@@ -271,6 +301,7 @@ export interface CatalogData {
   trails: TrailData;
   guests: GuestData;
   economy: EconomyData;
+  weather: WeatherData;
 }
 
 export interface Catalog extends CatalogData {
@@ -325,6 +356,7 @@ const defaultData = (): CatalogData => ({
   trails: trailData as TrailData,
   guests: guestData as unknown as GuestData,
   economy: economyData as unknown as EconomyData,
+  weather: weatherData as unknown as WeatherData,
 });
 
 export function makeCatalog(overrides: Partial<CatalogData> = {}): Catalog {
@@ -496,6 +528,11 @@ export function validateCatalog(c: Catalog): string[] {
     if (Math.abs(a.skill.reduce((t, v) => t + v, 0) - 1) > 0.001) errs.push(`archetype ${a.id}: skill chances must add up to 1`);
     if (!HEX.test(a.jacket)) errs.push(`archetype ${a.id}: jacket colour`);
   }
+  for (const [k, row] of Object.entries(c.weather.transitions)) {
+    const t = Object.values(row).reduce((a, b) => a + b, 0);
+    if (Math.abs(t - 1) > 0.001) errs.push(`weather transitions from ${k} add up to ${t}, not 1`);
+  }
+  if (c.weather.season.months.length * 31 < c.weather.season.length) errs.push("weather: season longer than its months");
   if (c.guests.names.length < 20 || c.guests.surnames.length < 10) errs.push("guests: need more names");
   if (new Set(c.trails.names).size !== c.trails.names.length) errs.push("trails: duplicate names");
   for (const p of c.paths) if (![p.color, p.alt, p.edge].every((v) => HEX.test(v)) || !(p.price > 0)) errs.push(`path ${p.id}: colours/price`);
