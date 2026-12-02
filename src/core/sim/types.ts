@@ -122,10 +122,10 @@ export interface TrailSnow {
   closed: string | null;
 }
 export interface LiftOps {
-  built: number; // season day it was first seen (age counts from here)
+  built: number; // season (year) it was first seen; age = seasons since
   condition: number; // 0..100, falls with use, maintenance budget restores it
   /** broken down: back in service at this tick (same day), with the reason shown */
-  broken: { until: number; why: string } | null;
+  broken: { until: number; why: string; since?: number } | null;
   /** closed today by weather (wind / storm on upper lifts), null = running */
   closed: string | null;
   breakdowns: number; // this season
@@ -157,6 +157,8 @@ export interface SeasonReport {
   avalancheClosures: number; // trail-days
   complaints: Record<string, number>; // season totals
   praise: Record<string, number>;
+  satSum?: number; // internal: for avgSatisfaction
+  departed?: number;
 }
 /** Something worth telling the player (shown as a toast and in the report feed). */
 export interface Alert {
@@ -201,6 +203,10 @@ export interface SimState {
   alerts?: Alert[]; // newest last, at most 40
   /** set when a season just ended: the UI shows its report until the player dismisses it */
   showReport?: number | null; // season year
+  seasonSoFar?: SeasonReport; // the running season's totals (finalised into reports[] at its end)
+  debtDays?: number;
+  /** today's running costs per category, paid a slice per tick (saved so a loaded game pays the same) */
+  dayCosts?: Record<string, number>; // days in a row below the bank's debt limit
 }
 
 /** Minute of the day (0..1440) for a sim state. */
