@@ -76,6 +76,14 @@ export class CameraRig {
     return [-Math.sin(this.yaw), -Math.cos(this.yaw)];
   }
 
+  /** Finish any glide (rotation, height change) right now. Used by tests so screen positions are stable. */
+  settle(): void {
+    this.yaw = this.yawGoal;
+    this.target.y = this.groundHeight(this.target.x, this.target.z);
+    this.update(0);
+    this.camera.updateMatrixWorld();
+  }
+
   /** Returns true if the view changed this frame. */
   update(dt: number): boolean {
     let changed = this.moved;
