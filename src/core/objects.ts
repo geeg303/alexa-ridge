@@ -6,7 +6,7 @@ import { stairCutTiles, stairTiles } from "./stairs";
 import type { Plan } from "./plan";
 import type { Lot } from "./terrain";
 import { floorKey, parseWallKey, wallKey, type Wall } from "./walls";
-import type { World } from "./world";
+import { COMMONS, type World } from "./world";
 import type { GP } from "./types";
 import { isColumn, tileSupported, wallPoints } from "./support";
 
@@ -101,6 +101,12 @@ export function placementIssues(world: World, lot: Lot, o: PlacedObject, def: Ob
   const tiles = objectTiles(o, def);
   if (!lot.owned) return ["You don't own this lot."];
   if (tiles.some((t) => t.x < lot.x || t.y < lot.y || t.x >= lot.x + lot.w || t.y >= lot.y + lot.h)) return ["That's off the edge of your lot."];
+  if (lot.id === COMMONS) {
+    // public land: outdoor things only, on the ground, not inside anyone's lot
+    if (!def.outdoor) return [`${def.name} goes inside a building. Out here you can place outdoor things.`];
+    if (o.level !== 0) return ["Outdoor things go on the ground."];
+    if (tiles.some((t) => world.lotAtTile(t.x, t.y))) return ["That's inside a lot. Build on lots from their Build screen."];
+  }
   for (const k of occupancy(o, def))
     if (occ.keys.has(k)) {
       const other = world.objects.get(occ.keys.get(k)!);
@@ -226,8 +232,7 @@ export function riders(world: World, o: PlacedObject): PlacedObject[] {
 /** If removing this column would leave floor above it unsupported, says so. */
 function columnHoldsFloor(world: World, o: PlacedObject): string | null {
   if (!isColumn(world, o.def)) return null;
-  const lot = world.lotAtTile(o.x, o.y);
-  if (!lot) return null;
+  const lot = world.ownerLot(o.x, o.y);
   const without = new Map(world.objects);
   without.delete(o.id);
   const fake = Object.create(world, { objects: { value: without } }) as World;
@@ -247,8 +252,7 @@ function columnHoldsFloor(world: World, o: PlacedObject): string | null {
 export function planMoveObject(world: World, objId: string, level: number, x: number, y: number, rot: 0 | 1 | 2 | 3): Plan & { obj?: PlacedObject } {
   const o = world.objects.get(objId);
   if (!o) return emptyPlan(["That object is gone."]);
-  const lot = world.lotAtTile(o.x, o.y);
-  if (!lot) return emptyPlan(["No lot here."]);
+  const lot = world.ownerLot(o.x, o.y);
   const def = world.catalog.object(o.def);
   if (o.level !== level || o.x !== x || o.y !== y || o.rot !== rot) {
     const held = columnHoldsFloor(world, o);
@@ -294,12 +298,12 @@ export function planSellObject(world: World, objId: string): Plan {
   if (!o) return emptyPlan(["That object is gone."]);
   const held = columnHoldsFloor(world, o);
   if (held) return emptyPlan([held]);
-  const lot = world.lotAtTile(o.x, o.y);
+  const lot = world.ownerLot(o.x, o.y);
   const all = [o, ...riders(world, o)];
   const refund = all.reduce((s, p) => s + world.catalog.object(p.def).price, 0);
   const def = world.catalog.object(o.def);
   return {
-    cmd: diffCommand(`Sell ${def.name}${all.length > 1 ? ` and ${all.length - 1} item${all.length > 2 ? "s" : ""} on it` : ""}`, -refund, lot ? [lot.id] : [], { removeObjects: all }),
+    cmd: diffCommand(`Sell ${def.name}${all.length > 1 ? ` and ${all.length - 1} item${all.length > 2 ? "s" : ""} on it` : ""}`, -refund, [lot.id], { removeObjects: all }),
     cost: -refund,
     issues: [],
     newWalls: [],
@@ -314,8 +318,8 @@ export function planRecolorObject(world: World, objId: string, sw: number): Plan
   const def = world.catalog.object(o.def);
   const s = Math.max(0, Math.min(def.swatches.length - 1, sw));
   if (s === o.sw) return emptyPlan(["Already that colour."]);
-  const lot = world.lotAtTile(o.x, o.y);
-  return { cmd: diffCommand(`Recolour ${def.name}`, 0, lot ? [lot.id] : [], { removeObjects: [o], addObjects: [{ ...o, sw: s }] }), cost: 0, issues: [], newWalls: [], newFloors: [] };
+  const lot = world.ownerLot(o.x, o.y);
+  return { cmd: diffCommand(`Recolour ${def.name}`, 0, [lot.id], { removeObjects: [o], addObjects: [{ ...o, sw: s }] }), cost: 0, issues: [], newWalls: [], newFloors: [] };
 }
 
 /** Objects that would be left unsupported if these walls went away (wall objects hanging on them). */

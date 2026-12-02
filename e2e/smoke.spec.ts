@@ -19,6 +19,7 @@ async function drag(page: Page, a: Pt, b: Pt) {
 }
 
 test("load, build a room, place a door and window, undo/redo", async ({ page }) => {
+  test.setTimeout(180_000); // the first test also waits for Vite to compile the app; slow on one core
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));

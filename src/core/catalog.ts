@@ -7,6 +7,8 @@ import roofData from "../../data/roofs.json";
 import stairData from "../../data/stairs.json";
 import groundData from "../../data/ground.json";
 import roomTypeData from "../../data/roomTypes.json";
+import businessData from "../../data/businesses.json";
+import pathData from "../../data/paths.json";
 import { validateObjects, type ObjectDef, type ObjSwatch, type RoomTypeDef } from "./objectDefs";
 
 // every data/objects/*.json file contributes objects (sorted by file name for a stable catalog order)
@@ -62,6 +64,52 @@ export interface WallCovering {
 }
 
 export type { ObjectDef, ObjSwatch, RoomTypeDef };
+
+export interface StaffRole {
+  id: string;
+  name: string;
+  wage: number; // per day
+}
+export interface BusinessDef {
+  id: string;
+  name: string;
+  category: "lodging" | "food" | "retail" | "service" | "recreation" | "transport" | "staff";
+  icon: string;
+  desc: string;
+  /** building-based: room type -> minimum count */
+  rooms?: Record<string, number>;
+  /** building-based: room type -> maximum count */
+  maxRooms?: Record<string, number>;
+  /** capabilities the building must have somewhere */
+  caps?: string[];
+  /** needs a cash register (capability "register") in the building */
+  register?: boolean;
+  /** object-based (outdoor amenities): capability -> number of objects needed close together */
+  objects?: Record<string, number>;
+  /** open to guests */
+  public: boolean;
+  /** set false for quick-stop businesses where guests don't expect a restroom (default: same as public) */
+  restroom?: boolean;
+  price: { unit: string; base: number; min: number; max: number } | null;
+  hours: [number, number];
+  staff: { role: string; base: number; perRooms?: { type: string; every: number } }[];
+  excludes: string[];
+  tiers?: { name: string; minQuality: number; withAny?: string[] }[];
+}
+export interface PathDef {
+  id: string;
+  name: string;
+  price: number;
+  pattern: "cobble" | "pavers" | "heated" | "packed" | "plaza" | "asphalt" | "parking" | "boards";
+  color: string;
+  alt: string;
+  edge: string;
+  speed: number;
+  upkeep?: number;
+  vehicles?: boolean;
+  parking?: number;
+  desc?: string;
+}
 
 export type Prim =
   | { s: "box"; u: [number, number]; y: [number, number]; z: [number, number]; m: string }
@@ -122,6 +170,9 @@ export interface CatalogData {
   ground: GroundDef[];
   objects: ObjectDef[];
   roomTypes: RoomTypeDef[];
+  businesses: BusinessDef[];
+  roles: StaffRole[];
+  paths: PathDef[];
 }
 
 export interface Catalog extends CatalogData {
@@ -129,6 +180,9 @@ export interface Catalog extends CatalogData {
   hasObject(id: string): boolean;
   roomTypeDef(id: string): RoomTypeDef;
   objLook(ref: string): { def: ObjectDef; sw: ObjSwatch };
+  business(id: string): BusinessDef;
+  role(id: string): StaffRole;
+  path(id: string): PathDef;
   wallStyle(id: string): WallStyle;
   floor(id: string): FloorCovering;
   opening(id: string): OpeningDef;
@@ -164,6 +218,9 @@ const defaultData = (): CatalogData => ({
   ground: groundData.ground as GroundDef[],
   objects: allObjects(),
   roomTypes: roomTypeData.types as RoomTypeDef[],
+  businesses: businessData.businesses as unknown as BusinessDef[],
+  roles: businessData.roles as StaffRole[],
+  paths: pathData.paths as PathDef[],
 });
 
 export function makeCatalog(overrides: Partial<CatalogData> = {}): Catalog {
@@ -187,6 +244,9 @@ export function makeCatalog(overrides: Partial<CatalogData> = {}): Catalog {
     object,
     hasObject: (id) => objIds.has(id),
     roomTypeDef: idx(d.roomTypes, "room type"),
+    business: idx(d.businesses, "business"),
+    role: idx(d.roles, "staff role"),
+    path: idx(d.paths, "path"),
     objLook(ref) {
       const r = parseRef(ref);
       const def = object(r.id);
@@ -289,6 +349,29 @@ export function validateCatalog(c: Catalog): string[] {
     }
   }
   errs.push(...validateObjects(c.objects, c.roomTypes));
+  // businesses
+  const roleIds = new Set(c.roles.map((r) => r.id));
+  const typeIds = new Set(c.roomTypes.map((t) => t.id));
+  const bizIds = new Set(c.businesses.map((b) => b.id));
+  dupes(c.businesses, "businesses");
+  dupes(c.roles, "staff roles");
+  dupes(c.paths, "paths");
+  const capList = new Set(c.objects.flatMap((o) => o.provides ?? []));
+  for (const b of c.businesses) {
+    const w = `business ${b.id}`;
+    if (!b.rooms && !b.objects) errs.push(`${w}: needs rooms or objects`);
+    for (const t of [...Object.keys(b.rooms ?? {}), ...Object.keys(b.maxRooms ?? {})]) if (!typeIds.has(t)) errs.push(`${w}: unknown room type ${t}`);
+    for (const cap of [...(b.caps ?? []), ...Object.keys(b.objects ?? {})]) if (!capList.has(cap as never)) errs.push(`${w}: no object provides ${cap}`);
+    for (const s of b.staff) {
+      if (!roleIds.has(s.role)) errs.push(`${w}: unknown staff role ${s.role}`);
+      if (s.perRooms && !typeIds.has(s.perRooms.type)) errs.push(`${w}: unknown room type ${s.perRooms.type}`);
+    }
+    for (const x of b.excludes) if (!bizIds.has(x)) errs.push(`${w}: excludes unknown ${x}`);
+    for (const t of b.tiers ?? []) for (const x of t.withAny ?? []) if (!bizIds.has(x)) errs.push(`${w}: tier needs unknown ${x}`);
+    if (b.price && !(b.price.min <= b.price.base && b.price.base <= b.price.max)) errs.push(`${w}: price base must be within min..max`);
+    if (!(b.hours[0] >= 0 && b.hours[1] <= 24 && b.hours[0] < b.hours[1])) errs.push(`${w}: bad hours`);
+  }
+  for (const p of c.paths) if (![p.color, p.alt, p.edge].every((v) => HEX.test(v)) || !(p.price > 0)) errs.push(`path ${p.id}: colours/price`);
   return errs;
 }
 

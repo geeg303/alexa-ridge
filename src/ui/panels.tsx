@@ -14,6 +14,7 @@ export const PANELS: { id: Panel; label: string; icon: string }[] = [
   { id: "buy", label: "Buy", icon: "🛋" },
   { id: "blueprints", label: "Blueprints", icon: "📐" },
   { id: "rooms", label: "Room types", icon: "🏷" },
+  { id: "business", label: "Businesses", icon: "🏪" },
 ];
 
 const ROOM_LABEL: Record<string, string> = {
@@ -23,6 +24,7 @@ const ROOM_LABEL: Record<string, string> = {
 const FUNC_LABEL: Record<string, string> = {
   seating: "Seating", surfaces: "Tables & counters", lighting: "Lighting", decor: "Decor", plumbing: "Plumbing", appliances: "Appliances",
   electronics: "Electronics", storage: "Storage", signage: "Signs", skiing: "Ski gear", structure: "Columns & beams", outdoor: "Outdoor",
+  amenities: "Amenities",
 };
 
 const PLACE_HINT: Record<ObjectDef["place"], string> = {
@@ -115,7 +117,7 @@ export function BuyPanel({ game, s }: { game: Game; s: UIState }) {
   );
 }
 
-function ObjCard({ game, def, on, sw }: { game: Game; def: ObjectDef; on: boolean; sw: number }) {
+export function ObjCard({ game, def, on, sw }: { game: Game; def: ObjectDef; on: boolean; sw: number }) {
   const ref = sw ? `${def.id}@${sw}` : def.id;
   const img = objectThumb(game.world.catalog, ref);
   return (

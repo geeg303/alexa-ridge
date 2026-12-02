@@ -4,6 +4,7 @@ import type { Opening, Wall } from "./walls";
 import type { Roof } from "./roofs";
 import type { Stair } from "./stairs";
 import type { PlacedObject } from "./objects";
+import type { BizSettings } from "./world";
 import type { World } from "./world";
 
 export interface Command {
@@ -97,6 +98,10 @@ export interface Diff {
   /** room id -> [before, after] player-chosen room type */
   roomTypes?: Map<string, [string | undefined, string | undefined]>;
   foundation?: { lotId: number; before: number; after: number };
+  /** tile index -> [before, after] path id */
+  paths?: Map<number, [string | undefined, string | undefined]>;
+  /** business key -> [before, after] settings */
+  biz?: Map<string, [BizSettings | undefined, BizSettings | undefined]>;
   /** terrain grid-point index -> [before, after] height; tile index -> [before, after] ground */
   heights?: Map<number, [number, number]>;
   ground?: Map<number, [number, number]>;
@@ -137,6 +142,22 @@ export function diffCommand(label: string, cost: number, lots: number[], d: Diff
     }
     w.touch("rooms");
   };
+  const setMaps = (w: World, which: 0 | 1) => {
+    if (d.paths) {
+      for (const [k, v] of d.paths) {
+        if (v[which] === undefined) w.paths.delete(k);
+        else w.paths.set(k, v[which]!);
+      }
+      w.touch("paths");
+    }
+    if (d.biz) {
+      for (const [k, v] of d.biz) {
+        if (v[which] === undefined) w.biz.delete(k);
+        else w.biz.set(k, v[which]!);
+      }
+      w.touch("business");
+    }
+  };
   const setFoundation = (w: World, which: 0 | 1) => {
     if (!d.foundation) return;
     const l = w.lot(d.foundation.lotId);
@@ -162,6 +183,7 @@ export function diffCommand(label: string, cost: number, lots: number[], d: Diff
       setTerrain(w, 1);
       setFoundation(w, 1);
       setRoomTypes(w, 1);
+      setMaps(w, 1);
       if (d.addObjects || d.removeObjects) w.touch("objects");
       w.touch("walls");
       w.touch("openings");
@@ -182,6 +204,7 @@ export function diffCommand(label: string, cost: number, lots: number[], d: Diff
       setTerrain(w, 0);
       setFoundation(w, 0);
       setRoomTypes(w, 0);
+      setMaps(w, 0);
       if (d.addObjects || d.removeObjects) w.touch("objects");
       w.touch("walls");
       w.touch("openings");

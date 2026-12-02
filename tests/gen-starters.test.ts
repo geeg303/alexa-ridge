@@ -272,15 +272,22 @@ const STARTER_BUILDERS: [string, (b: B) => Blueprint][] = [
       // Village café: dining room in front, a small kitchen behind
       b.room(0, 0, 10, 8, { wall: "wall-plaster", floor: "floor-terracotta" });
       b.wall(0, 3, 10, 3);
+      b.wall(8, 0, 8, 3);
       b.floor(0, 0, 9, 2, "floor-whitetile");
       b.open("door-double", 4, 8, "h");
       b.open("win-picture", 1, 8, "h");
       b.open("win-picture", 7, 8, "h");
       b.open("win-arched", 0, 5, "v");
       b.open("win-arched", 10, 5, "v");
-      b.open("door-pine", 8, 3, "h");
+      b.open("door-pine", 6, 3, "h");
+      b.open("door-pine", 9, 3, "h");
       b.paintIn(5, 5, "wc-edelweiss");
       b.paintIn(5, 1, "wc-subway");
+      b.paintIn(9, 1, "wc-mosaic");
+      b.obj(O.toilet, 9, 0, 0);
+      b.obj(O.vanity, 8, 0, 0);
+      b.obj(O.pendant, 9, 1, 0);
+      b.obj(O.pendant, 2, 1, 0);
       b.paintOut("wc-bavarian");
       // kitchen
       b.obj(O.range, 0, 0, 0);
@@ -335,6 +342,8 @@ const STARTER_BUILDERS: [string, (b: B) => Blueprint][] = [
       b.obj(O.tuning, 8, 0, 0);
       b.obj(O.bootDryer, 9, 3, 1);
       b.obj(O.shelf, 8, 6, 2);
+      b.obj(O.pendant, 8, 3, 0);
+      b.obj(O.pendant, 3, 3, 0);
       b.autoRoof("gable", "roof-metal", 30, 0.5);
       return b.capture("starter-rental", 10, 7, "Ski and boot rental with a tuning workshop at the back.");
     },
@@ -354,6 +363,13 @@ const STARTER_BUILDERS: [string, (b: B) => Blueprint][] = [
       b.obj(O.barCounter, 1, 2, 0);
       b.obj(O.barCounter, 3, 2, 0);
       b.obj(O.taps, 2, 2, 0);
+      b.obj(O.register, 4, 2, 0);
+      b.wall(8, 0, 8, 2, { style: "wall-log" });
+      b.wall(8, 2, 10, 2, { style: "wall-log" });
+      b.open("door-pine", 8, 1, "v");
+      b.paintIn(9, 0, "wc-pine-v");
+      b.obj(O.toilet, 9, 0, 0);
+      b.obj(O.pendant, 9, 1, 0);
       for (const x of [1, 2, 3, 4]) b.obj(O.stool, x, 3, 2);
       b.obj(O.fireplace, 9, 4, 1);
       b.obj(O.rug, 6, 4, 0);
@@ -447,7 +463,13 @@ const STARTER_BUILDERS: [string, (b: B) => Blueprint][] = [
       b.obj(O.luggage, 9, 7, 0);
       b.obj(O.sofa, 0, 4, 1);
       b.obj(O.armchair, 2, 6, 0);
-      b.obj(O.clock, 9, 0, 0);
+      b.obj(O.clock, 6, 0, 0);
+      b.wall(8, 0, 8, 2, { style: "wall-stone" });
+      b.wall(8, 2, 10, 2, { style: "wall-stone" });
+      b.open("door-pine", 8, 1, "v");
+      b.paintIn(9, 0, "wc-subway");
+      b.obj(O.toilet, 9, 0, 0);
+      b.obj(O.pendant, 9, 1, 0);
       b.obj(O.chandelier, 7, 2, 0);
       b.obj(O.art, 3, 0, 0);
       b.obj(O.plant, 0, 7, 0);
@@ -519,6 +541,9 @@ const STARTER_BUILDERS: [string, (b: B) => Blueprint][] = [
       b.obj(O.dishwasher, 4, 0, 0);
       b.obj(O.cooler, 5, 0, 0);
       b.obj(O.shelf, 4, 2, 2);
+      b.obj(O.pendant, 2, 1, 0);
+      b.obj(O.pendant, 8, 1, 0);
+      b.obj(O.pendant, 11, 1, 0);
       // restrooms (two stalls each side of the hall)
       b.obj(O.toilet, 7, 0, 0);
       b.obj(O.vanity, 8, 0, 0);

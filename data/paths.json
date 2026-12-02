@@ -1,0 +1,12 @@
+{
+  "paths": [
+    { "id": "path-cobble", "name": "Cobblestone walk", "price": 30, "pattern": "cobble", "color": "#9a948a", "alt": "#7f7a72", "edge": "#5f5a53", "speed": 1.0 },
+    { "id": "path-pavers", "name": "Brick pavers", "price": 34, "pattern": "pavers", "color": "#a8644a", "alt": "#8e5240", "edge": "#5f3a2c", "speed": 1.0 },
+    { "id": "path-heated", "name": "Heated walkway", "price": 85, "pattern": "heated", "color": "#b7b0a5", "alt": "#d98a4a", "edge": "#6b655d", "speed": 1.1, "upkeep": 2, "desc": "Always clear of snow. Uses power (upkeep starts in M6)." },
+    { "id": "path-packed", "name": "Packed-snow trail", "price": 6, "pattern": "packed", "color": "#e3e8ee", "alt": "#cdd6df", "edge": "#b4bfca", "speed": 0.85 },
+    { "id": "path-plaza", "name": "Stone plaza", "price": 42, "pattern": "plaza", "color": "#c9c2b4", "alt": "#b3ab9c", "edge": "#7d776c", "speed": 1.0 },
+    { "id": "path-road", "name": "Road", "price": 40, "pattern": "asphalt", "color": "#4a4d52", "alt": "#55585e", "edge": "#e8e8e2", "speed": 1.0, "vehicles": true },
+    { "id": "path-parking", "name": "Parking", "price": 38, "pattern": "parking", "color": "#4a4d52", "alt": "#f1f1ea", "edge": "#e8e8e2", "speed": 1.0, "vehicles": true, "parking": 2, "desc": "Each tile parks 2 cars. Day visitors who drive need parking (M6)." },
+    { "id": "path-boardwalk", "name": "Timber boardwalk", "price": 36, "pattern": "boards", "color": "#9c7246", "alt": "#86603a", "edge": "#5a3e24", "speed": 1.0 }
+  ]
+}

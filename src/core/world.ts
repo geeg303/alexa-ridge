@@ -10,8 +10,18 @@ import type { GP } from "./types";
 
 export const VILLAGE_SIZE = 256;
 export const START_MONEY = 250_000;
+/** Id of the virtual "village commons" lot: the public land between lots (streets, squares). */
+export const COMMONS = 0;
 
-export type ChangeKind = "walls" | "floors" | "openings" | "lots" | "money" | "roofs" | "stairs" | "terrain" | "objects" | "rooms";
+/** Player settings for one business (see businesses.ts). */
+export interface BizSettings {
+  price: number;
+  open: number; // hour 0-24
+  close: number; // hour 0-24 (24 = midnight; open 0 + close 24 = always open)
+  staff: Record<string, number>;
+}
+
+export type ChangeKind = "walls" | "floors" | "openings" | "lots" | "money" | "roofs" | "stairs" | "terrain" | "objects" | "rooms" | "paths" | "business";
 
 /** Height (m) of a level's floor on a lot. Level 0 sits on the foundation; -1 is the basement. */
 export function levelBase(lot: Lot, level: number): number {
@@ -35,6 +45,12 @@ export class World {
   readonly objects = new Map<string, PlacedObject>();
   /** Player-chosen room types: room id (see rooms.ts) -> room type id. Detected types are used otherwise. */
   readonly roomTypes = new Map<string, string>();
+  /** Village paths: tile index (y * size + x) -> path id (data/paths.json). */
+  readonly paths = new Map<number, string>();
+  /** Business settings by business key (see businesses.ts). */
+  readonly biz = new Map<string, BizSettings>();
+  /** The public land between lots, as a lot you always own (id COMMONS). */
+  readonly commons: Lot;
   nextId = 1;
   private listeners = new Set<(kinds: Set<ChangeKind>, lots: Set<number>) => void>();
   private pendingKinds = new Set<ChangeKind>();
@@ -47,6 +63,12 @@ export class World {
     this.lots = generateLots(size, seed);
     this.terrain = generateTerrain(size, seed, this.lots);
     this.money = START_MONEY;
+    this.commons = { id: COMMONS, x: 0, y: 0, w: size, h: size, price: 0, owned: true, height: 0, foundation: 0, name: "Village commons" };
+  }
+
+  /** The lot a tile belongs to: a real lot, or the commons for public land. */
+  ownerLot(x: number, y: number): Lot {
+    return this.lotAtTile(x, y) ?? this.commons;
   }
 
   newId(prefix: string): string {
@@ -58,6 +80,7 @@ export class World {
   }
 
   lot(id: number): Lot | undefined {
+    if (id === COMMONS) return this.commons;
     return this.lots.find((l) => l.id === id);
   }
 
