@@ -142,9 +142,15 @@ function TrailDetail({ game, r, s }: { game: Game; r: TrailRow; s: UIState }) {
           </span>
         </label>
         <label>
+          <span>Open</span>
+          <span class="row">
+            <input type="checkbox" checked={!game.world.trails.get(r.id)?.closed} onChange={(e) => game.setTrailSettings(r.id, { closed: !(e.target as HTMLInputElement).checked })} data-testid="trail-open" /> Open to guests
+          </span>
+        </label>
+        <label>
           <span>&nbsp;</span>
           <button onClick={() => game.sellSki("trail", r.id)} data-testid="trail-remove">
-            ✖ Close trail
+            ✖ Remove trail
           </button>
         </label>
       </div>
@@ -157,7 +163,18 @@ function TrailDetail({ game, r, s }: { game: Game; r: TrailRow; s: UIState }) {
           ))}
         </ul>
       )}
-      <p class="muted small">Grooming and snowmaking start to matter with weather in M7.</p>
+      {(() => {
+        const sn = game.sim.state.snow?.[r.id];
+        return sn ? (
+          <p class="small" data-testid="trail-conditions">
+            Today: <b>{sn.surface}</b>, {Math.round(sn.depth)} cm base{sn.fresh >= 5 ? `, ${Math.round(sn.fresh)} cm fresh` : ""}
+            {sn.risk >= 0.2 ? ` · avalanche risk ${Math.round(sn.risk * 100)}%` : ""}
+            {sn.closed ? <b class="bad"> · closed: {sn.closed}</b> : ""}
+          </p>
+        ) : (
+          <p class="muted small">Snow conditions show once the season clock is running. Grooming keeps the surface smooth; snowmaking adds base on cold nights.</p>
+        );
+      })()}
     </div>
   );
 }
