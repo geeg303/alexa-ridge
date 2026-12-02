@@ -177,7 +177,7 @@ export interface Season {
 export interface SimState {
   day: number; // 1-based
   tick: number; // ticks since the day opened (tickSeconds each)
-  speed: 0 | 1 | 3 | 10;
+  speed: 0 | 1 | 3 | 10 | 100; // 100 = fast-forward (as fast as the computer can go)
   rng: number; // RNG state (see rng.ts)
   rating: number; // 0..5 stars
   nextGuest: number;

@@ -10,7 +10,7 @@ const DEFAULT_OPEN = 480;
 const DEFAULT_TICK_SECONDS = 6;
 
 export type Names = { lift: (id: string) => string; trail: (id: string) => string; place: (id: string) => string };
-export type Speed = 0 | 1 | 3 | 10;
+export type Speed = 0 | 1 | 3 | 10 | 100;
 
 // ------------------------------------------------------------------ formatting
 /** $1,234 / -$1,234 */
@@ -177,6 +177,7 @@ export function SimClock({ state, open, tickSeconds, onSpeed }: { state: SimStat
     { s: 1, label: "▶", id: "sim-1x", title: "Normal speed" },
     { s: 3, label: "▶▶", id: "sim-3x", title: "Fast (3x)" },
     { s: 10, label: "▶▶▶", id: "sim-10x", title: "Very fast (10x)" },
+    { s: 100, label: "⏩", id: "sim-ff", title: "Fast-forward: a day in a few seconds" },
   ];
   return (
     <div class={"rs-clock" + (state.speed === 0 ? " paused" : "")} data-testid="sim-clock">

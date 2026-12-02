@@ -14,7 +14,7 @@ import { emptyLedger, type Activity, type ArchetypeId, type Guest, type Intent, 
 
 export const NEEDS: NeedId[] = ["energy", "hunger", "warmth", "fun", "bathroom", "shopping"];
 /** Real-time ticks per second at each speed (1 tick = economy.tickSeconds of game time; 1x = 18 game seconds a second, a day in about 47 minutes). */
-export const TICKS_PER_SECOND: Record<SimState["speed"], number> = { 0: 0, 1: 3, 3: 10, 10: 30 };
+export const TICKS_PER_SECOND: Record<SimState["speed"], number> = { 0: 0, 1: 3, 3: 10, 10: 30, 100: 6000 };
 
 /** How long using each service takes (game minutes) and which need it restores, and by how much. */
 const USE: Record<Service, { min: [number, number]; need?: NeedId; gain: number; extra?: Partial<Record<NeedId, number>>; income: string }> = {
@@ -146,17 +146,20 @@ export class Sim {
   }
 
   /** Advance by real seconds at the current speed. Returns ticks run. */
-  advance(dtSec: number, maxTicks = 200): number {
+  advance(dtSec: number, maxTicks = 200, budgetMs = 30): number {
     const per = TICKS_PER_SECOND[this.state.speed];
     if (!per) return 0;
+    if (this.state.speed === 100) maxTicks = 4000; // fast-forward: as many as fit in the frame budget
     this.acc += dtSec * per;
     let n = 0;
+    const t0 = Date.now();
     while (this.acc >= 1 && n < maxTicks) {
       this.step();
       this.acc -= 1;
       n++;
+      if ((n & 63) === 0 && Date.now() - t0 > budgetMs) break; // keep the game responsive (doesn't change the outcome)
     }
-    if (n >= maxTicks) this.acc = 0;
+    if (n >= maxTicks || this.acc > 2 * per) this.acc = Math.min(this.acc, 1);
     return n;
   }
 
