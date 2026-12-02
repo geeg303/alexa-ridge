@@ -24,7 +24,7 @@ Then open the address it prints (http://localhost:5173). Press Ctrl+C in PowerSh
 ### Controls
 - **Camera:** right-drag to orbit; middle-drag or WASD/arrow keys to pan; mouse wheel to zoom; Q and E rotate 90°.
 - **Village view:** click a lot to select it. Gold outlines are yours and white ones are for sale. "Build on this lot" (or Tab) enters lot edit.
-- **Lot edit, bottom panel:**
+- **Lot edit, bottom panel** (four tabs: Build, Buy, Blueprints, Room types). In **Build**:
   - **Rooms:** drag a rectangle to get 4 walls plus a floor.
   - **Walls:** drag; runs snap straight or to 45°.
   - **Floors:** drag to paint, or tick "Fill whole room".
@@ -33,13 +33,17 @@ Then open the address it prints (http://localhost:5173). Press Ctrl+C in PowerSh
   - **Stairs:** click to place; R turns them. Build the upper floor first so the top step has somewhere to land.
   - **Roofs:** drag over a building, or press Auto-roof. Pick the type, pitch and eaves in the panel; R turns the ridge; click a roof to restyle it.
   - **Terrain:** raise, lower, flatten, smooth or paint ground by dragging on your lot.
-  - **Sell:** click a door, window, stairs or roof, or drag along walls.
+  - **Sell:** click furniture, a door, window, stairs or roof, or drag along walls.
   - **Eyedropper** (or Ctrl+click with any tool): copy a style from something already built.
+- **Buy:** pick an item (filter by room or by type at the top), then click to place it; R turns it. Wall items hang on the wall you point at; lamps, registers and vases go on tables and counters. **Move** picks things up (free), **Sell** sells them, Ctrl+click copies anything you've placed.
+- **Blueprints:** 10 ready-made, furnished buildings. Pick one, click an empty spot on your lot, R turns it. **Save a building** lets you drag a box around your own building to reuse it.
+- **Room types:** each room is labelled from what's in it (a bed makes a guest room). The tab lists your rooms, what each one still needs, and lets you choose a type.
+- **Game menu** (top right): Save, Load, Export to a file, Import from a file, New game. The game also autosaves as you build and picks up where you left off.
 - **Levels:** the ▲/▼ buttons at the top (or Page Up/Page Down) change floors. The Foundation setting is in the Rooms panel.
 - **Ctrl+Z / Ctrl+Y** undo and redo. **C** cycles the wall view (Walls up, Cutaway, Walls down). **Esc** cancels the current tool; Esc again or the Village button goes back.
 - The cursor shows the cost before you click (red means invalid or too expensive).
 
 ### For developers
-`npm test` runs the unit tests, `npx playwright test` the browser smoke test, and `npm run build` makes a production build. `SHOWCASE=1 npx playwright test showcase` saves screenshots of a sample building to `test-results/`.
+`npm test` runs the unit tests, `npx playwright test` the browser smoke test, and `npm run build` makes a production build. `SHOWCASE=1 npx playwright test showcase` saves screenshots of sample buildings to `test-results/`. Every catalog object can be previewed at `http://localhost:5173/?preview=objects` (see `docs/OBJECT_AUTHORING.md`); starter buildings are generated with `GEN_STARTERS=1 npx vitest run tests/gen-starters.test.ts`.
 
 Milestones are tagged `m1`, `m2`, and so on. To play a specific one, run `git checkout m1`; to go back to the newest, run `git checkout master`.

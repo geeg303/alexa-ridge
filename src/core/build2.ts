@@ -10,6 +10,7 @@ import type { Lot } from "./terrain";
 import { MAX_LEVEL, MIN_LEVEL, type Quarter } from "./types";
 import { floorKey, wallKey, wallSides, type Side, type Wall } from "./walls";
 import type { World } from "./world";
+import { objectsOnTiles } from "./objects";
 
 const empty = (issues: string[] = []): Plan => ({ cmd: null, cost: 0, issues, newWalls: [], newFloors: [] });
 
@@ -117,6 +118,12 @@ export function planStair(world: World, lotId: number, level: number, x: number,
     if (!tileInLot(lot, t.x, t.y) || ![0, 1, 2, 3].some((q) => world.floors.has(floorKey(level + 1, t.x, t.y, q as Quarter))))
       return empty(["The top of the stairs needs floor to step onto (build the upper floor first)."]);
   }
+  // furniture in the way, on this level or in the stairwell above
+  const onStairs = objectsOnTiles(world, level, set, true).filter((o) => world.catalog.object(o.def).place !== "wall");
+  const cut = new Set(stairCutTiles(st, def).map((t) => `${t.x},${t.y}`));
+  const above = objectsOnTiles(world, level + 1, cut);
+  const blocker = onStairs[0] ?? above[0];
+  if (blocker) return empty([`Move the ${world.catalog.object(blocker.def).name.toLowerCase()} first.`]);
   // floors above the stairwell are cut away (and refunded)
   const floors = new Map<string, [string | undefined, string | undefined]>();
   let refund = 0;

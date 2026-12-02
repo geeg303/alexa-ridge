@@ -19,9 +19,32 @@ import { col, MeshBuilder, v3, type V3 } from "../render/meshBuilder";
 import { buildRoof } from "../render/roofs";
 import { buildForest, buildSurroundings, buildTerrainMesh, updateTerrainMesh } from "../render/scenery";
 import { buildStair } from "../render/stairs";
+import { captureBlueprint, planPlaceBlueprint, STARTERS, type Blueprint } from "../core/blueprints";
+import type { ObjectDef } from "../core/objectDefs";
+import { footprint, objRef, planMoveObject, planPlaceObject, planRecolorObject, planSellObject, type PlacedObject } from "../core/objects";
+import { classifyRooms, planSetRoomType, roomHint } from "../core/roomTypes";
+import { serializeWorld } from "../core/save";
+import { buildObjectModel } from "../render/objectModel";
+import { objectPose } from "../render/objectsView";
+import { saves, userBlueprints } from "./storage";
 
 export type Mode = "village" | "lot";
-export type ToolId = "select" | "wall" | "room" | "floor" | "paint" | "door" | "window" | "stairs" | "roof" | "terrain" | "sell" | "eyedropper";
+export type ToolId =
+  | "select" | "wall" | "room" | "floor" | "paint" | "door" | "window" | "stairs" | "roof" | "terrain" | "sell" | "eyedropper"
+  | "buy" | "hand" | "blueprint" | "capture";
+export type Panel = "build" | "buy" | "blueprints" | "rooms";
+
+export interface RoomRow {
+  id: string;
+  area: number;
+  type: string | null; // type id in effect
+  typeName: string;
+  detected: string | null;
+  chosen: boolean;
+  ok: boolean; // has what the type needs
+  hint: string;
+  objects: number;
+}
 
 export interface UIState {
   mode: Mode;
@@ -47,6 +70,16 @@ export interface UIState {
   toast: string | null;
   rooms: number;
   foundation: number;
+  panel: Panel;
+  objRot: 0 | 1 | 2 | 3; // buy / hand / blueprint rotation
+  buyRoom: string | null; // catalog filter: room tag
+  buyFunc: string | null; // catalog filter: function tag
+  held: string | null; // hand tool: object being carried
+  roomRows: RoomRow[];
+  myBlueprints: Blueprint[];
+  savedAt: string | null; // last manual save
+  autosavedAt: string | null;
+  naming: { suggestion: string; size: string } | null; // "name this blueprint" box
 }
 
 const DEFAULT_ITEM: Record<ToolId, string | null> = {
@@ -62,6 +95,10 @@ const DEFAULT_ITEM: Record<ToolId, string | null> = {
   terrain: "0",
   sell: null,
   eyedropper: null,
+  buy: null,
+  hand: null,
+  blueprint: null,
+  capture: null,
 };
 
 export const money = (n: number) => (n < 0 ? "-" : "") + "$" + Math.abs(Math.round(n)).toLocaleString("en-US");
@@ -95,10 +132,17 @@ export class Game {
   private listeners = new Set<() => void>();
   private toastTimer = 0;
   private last = performance.now();
+  private labelBox: HTMLDivElement;
+  private labels: { el: HTMLDivElement; x: number; y: number; z: number }[] = [];
+  private autosaveTimer = 0;
+  private draft: Blueprint | null = null;
   state: UIState;
 
-  constructor(readonly canvas: HTMLCanvasElement, seed?: number) {
-    this.world = new World(seed);
+  constructor(readonly canvas: HTMLCanvasElement, world?: World) {
+    this.world = world ?? new World();
+    this.labelBox = document.createElement("div");
+    this.labelBox.className = "room-labels";
+    canvas.parentElement?.appendChild(this.labelBox);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
     this.renderer.shadowMap.enabled = true;
@@ -135,6 +179,16 @@ export class Game {
       toast: null,
       rooms: 0,
       foundation: 0,
+      panel: "build",
+      objRot: 0,
+      buyRoom: null,
+      buyFunc: null,
+      held: null,
+      roomRows: [],
+      myBlueprints: userBlueprints.list(),
+      savedAt: saves.get("slot")?.savedAt ?? null,
+      autosavedAt: null,
+      naming: null,
     };
     this.setupScene();
     this.world.onChange((kinds, lots) => {
@@ -142,6 +196,8 @@ export class Game {
       for (const id of lots) this.rebuildLot(id);
       this.refreshLotLines();
       this.syncState();
+      this.refreshRooms();
+      this.scheduleAutosave();
     });
     this.bindInput();
     this.resize();
@@ -180,11 +236,67 @@ export class Game {
 
   // ------------------------------------------------------------------ public actions (UI)
   setTool(tool: ToolId, item?: string | null): void {
+    if (tool !== "hand") this.dropHeld();
     this.clearPlan();
-    this.set({ tool, item: item !== undefined ? item : DEFAULT_ITEM[tool] });
+    const panel: Panel =
+      tool === "buy" || tool === "hand" ? "buy" : tool === "blueprint" || tool === "capture" ? "blueprints" : tool === "select" || tool === "sell" || tool === "eyedropper" ? this.state.panel : "build";
+    this.set({ tool, item: item !== undefined ? item : DEFAULT_ITEM[tool], panel });
   }
   setItem(item: string | null): void {
     this.set({ item });
+  }
+  /** Bottom panel: Build tools, Buy catalog, Blueprints, Rooms. */
+  setPanel(panel: Panel): void {
+    const tool: ToolId = panel === "build" ? "room" : panel === "buy" ? "buy" : panel === "blueprints" ? "blueprint" : "select";
+    this.dropHeld();
+    this.clearPlan();
+    this.set({ panel, tool, item: DEFAULT_ITEM[tool] });
+    this.refreshRooms();
+  }
+  setBuyFilter(p: { room?: string | null; func?: string | null }): void {
+    this.set({ buyRoom: p.room !== undefined ? p.room : this.state.buyRoom, buyFunc: p.func !== undefined ? p.func : this.state.buyFunc });
+  }
+  rotateObj(dir: 1 | -1 = 1): void {
+    this.set({ objRot: ((this.state.objRot + dir + 4) % 4) as 0 | 1 | 2 | 3 });
+  }
+  setRoomType(roomId: string, typeId: string | null): void {
+    const lot = this.activeLot();
+    if (!lot) return;
+    const p = planSetRoomType(this.world, lot.id, roomId, typeId);
+    if (p.cmd) this.exec(p.cmd);
+  }
+  recolorHeld(sw: number): void {
+    const id = this.state.held;
+    if (!id) return;
+    const p = planRecolorObject(this.world, id, sw);
+    if (p.cmd) this.exec(p.cmd);
+  }
+  /** Look up a blueprint by id: starters first, then the player's own. */
+  blueprint(id: string): Blueprint | undefined {
+    return STARTERS.find((b) => b.id === id) ?? this.state.myBlueprints.find((b) => b.id === id);
+  }
+  deleteBlueprint(id: string): void {
+    userBlueprints.remove(id);
+    this.set({ myBlueprints: userBlueprints.list() });
+  }
+  /** Save the game into the browser's save slot. */
+  saveGame(): boolean {
+    const s = serializeWorld(this.world, "Saved game");
+    const ok = saves.put("slot", s);
+    if (ok) this.set({ savedAt: s.savedAt });
+    this.toast(ok ? "Game saved." : "Couldn't save: the browser's storage is full or blocked.");
+    return ok;
+  }
+  exportSave() {
+    return serializeWorld(this.world, "Exported game");
+  }
+  private scheduleAutosave(): void {
+    clearTimeout(this.autosaveTimer);
+    this.autosaveTimer = window.setTimeout(() => this.autosave(), 1500);
+  }
+  autosave(): void {
+    const s = serializeWorld(this.world, "Autosave");
+    if (saves.put("autosave", s)) this.set({ autosavedAt: s.savedAt });
   }
   setRoomFloor(id: string | null): void {
     this.set({ roomFloor: id });
@@ -221,13 +333,15 @@ export class Game {
       this.updateBasementView();
     }
     this.syncState();
+    this.refreshRooms();
   }
   rotate(dir: 1 | -1): void {
     this.rig.rotateStep(dir);
   }
-  /** R: rotate the stairs direction or the roof ridge. */
+  /** R: rotate the stairs direction, roof ridge, or the object / blueprint being placed. */
   rotateItem(): void {
-    if (this.state.tool === "stairs") this.set({ dir: ((this.state.dir + 1) % 4) as Dir });
+    if (["buy", "hand", "blueprint"].includes(this.state.tool)) this.rotateObj(1);
+    else if (this.state.tool === "stairs") this.set({ dir: ((this.state.dir + 1) % 4) as Dir });
     else if (this.state.tool === "roof") this.setRoof({ ridge: this.state.roof.ridge === "x" ? "y" : "x" });
   }
   selectLot(id: number | null): void {
@@ -254,9 +368,11 @@ export class Game {
     this.rebuildLot(id);
     this.refreshLotLines();
     this.syncState();
+    this.refreshRooms();
   }
   exitToVillage(): void {
     const id = this.state.lotId;
+    this.dropHeld();
     this.clearPlan();
     this.set({ mode: "village", tool: "select", item: null, level: 0 });
     this.updateBasementView();
@@ -271,6 +387,7 @@ export class Game {
     }
     if (id) this.rebuildLot(id);
     this.refreshLotLines();
+    this.refreshRooms();
   }
   autoRoof(): void {
     const lot = this.activeLot();
@@ -358,6 +475,7 @@ export class Game {
       view: active ? this.state.wallView : "up",
       camDir: this.rig.forwardXZ(),
       activeLevel: active ? this.state.level : null,
+      hidden: this.state?.held ? new Set([this.state.held]) : undefined,
     });
     this.lastCamDir = this.rig.forwardXZ();
     if (!geo) return;
@@ -486,6 +604,57 @@ export class Game {
       sc.updateProjectionMatrix();
     }
     this.renderer.render(this.scene, this.rig.camera);
+    this.placeLabels();
+  }
+
+  // ------------------------------------------------------------------ rooms: types + floating labels
+  private refreshRooms(): void {
+    const lot = this.activeLot();
+    for (const l of this.labels) l.el.remove();
+    this.labels = [];
+    if (!lot || !this.state) {
+      if (this.state?.roomRows.length) this.set({ roomRows: [] });
+      return;
+    }
+    const level = this.state.level;
+    const infos = classifyRooms(this.world, lot, level);
+    const types = this.world.catalog.roomTypes;
+    const rows: RoomRow[] = infos.map((i) => ({
+      id: i.room.id,
+      area: i.room.area,
+      type: i.type?.id ?? null,
+      typeName: i.type?.name ?? "No type",
+      detected: i.detected?.id ?? null,
+      chosen: i.chosen,
+      ok: !!i.type && !i.needs.length,
+      hint: roomHint(i, types),
+      objects: i.objects.length,
+    }));
+    this.set({ roomRows: rows });
+    const base = levelBase(lot, level);
+    infos.forEach((i, n) => {
+      const el = document.createElement("div");
+      el.className = "room-label" + (rows[n].type ? (rows[n].ok ? " ok" : " warn") : " none");
+      el.textContent = rows[n].type ? rows[n].typeName : "Room";
+      el.title = rows[n].hint;
+      el.dataset.testid = "room-label";
+      this.labelBox.appendChild(el);
+      // anchor: the middle of the room's bounding box, nudged to a tile that is actually in the room
+      const b = i.room.bbox;
+      this.labels.push({ el, x: (b.x0 + b.x1) / 2, y: base + 1.4, z: (b.y0 + b.y1) / 2 });
+    });
+  }
+  private placeLabels(): void {
+    if (!this.labels.length) return;
+    const show = this.state.mode === "lot" ? "" : "none";
+    const r = this.canvas.getBoundingClientRect();
+    const v = new THREE.Vector3();
+    for (const l of this.labels) {
+      v.set(l.x, l.y, l.z).project(this.rig.camera);
+      const off = v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1;
+      l.el.style.display = off ? "none" : show;
+      l.el.style.transform = `translate(${r.left + ((v.x + 1) / 2) * r.width}px, ${r.top + ((1 - v.y) / 2) * r.height}px) translate(-50%, -50%)`;
+    }
   }
 
   // ------------------------------------------------------------------ picking
@@ -641,8 +810,13 @@ export class Game {
       } else if (k === "pagedown") {
         e.preventDefault();
         this.setLevel(this.state.level - 1);
+      } else if (k === "delete" || k === "backspace") {
+        if (this.state.held) this.sellHeld();
       } else if (k === "escape") {
-        if (this.state.mode === "lot" && this.state.tool === "select") this.exitToVillage();
+        if (this.state.held) {
+          this.dropHeld();
+          this.clearPlan();
+        } else if (this.state.mode === "lot" && this.state.tool === "select") this.exitToVillage();
         else this.setTool("select");
       } else if (k === "tab") {
         e.preventDefault();
@@ -674,9 +848,9 @@ export class Game {
     const bad = !plan.cmd || plan.cost > this.world.money;
     const mb = new MeshBuilder();
     const c = col(bad ? "#e5534b" : "#59c27a");
-    const base = this.base(lot);
     for (const w of plan.newWalls) {
       const h = w.kind === "full" ? 3 : 1;
+      const base = levelBase(lot, w.level);
       const a: V3 = [w.a.x, base, w.a.y],
         b: V3 = [w.b.x, base, w.b.y];
       const d = v3.sub(b, a);
@@ -686,7 +860,7 @@ export class Game {
     }
     for (const k of plan.newFloors) {
       const f = parseFloorKey(k);
-      const y = base + 0.05;
+      const y = levelBase(lot, f.level) + 0.05;
       const corners: Record<Quarter, [V3, V3]> = {
         0: [[f.x, y, f.y], [f.x + 1, y, f.y]],
         1: [[f.x + 1, y, f.y], [f.x + 1, y, f.y + 1]],
@@ -885,6 +1059,11 @@ export class Game {
           );
           break;
         }
+        const obj = this.pickObject(e, lot);
+        if (obj) {
+          this.showPlan(planSellObject(this.world, obj.id), e, () => this.outlineObject(lot, obj, "#e5534b"));
+          break;
+        }
         const hit = this.pickWall(e, lot);
         const oid = hit ? this.world.openingBySeg.get(hit.key) : undefined;
         const stair = stairAt(this.world, level, tile.x, tile.y);
@@ -909,9 +1088,217 @@ export class Game {
         this.clearPlan();
         this.cursorMarker(lot, pt);
         break;
+      case "buy": {
+        if (!st.item) {
+          this.clearPlan();
+          break;
+        }
+        const def = this.world.catalog.object(parseRef(st.item).id);
+        const { x, y, rot } = this.anchor(lot, def, this.surfacePoint(e, lot) ?? p, st.objRot, e);
+        const plan = planPlaceObject(this.world, lot.id, st.item, level, x, y, rot);
+        this.showPlan(plan, e, (bad) => plan.obj && this.ghostObject(lot, plan.obj, def, bad));
+        break;
+      }
+      case "hand": {
+        if (st.held) {
+          const o = this.world.objects.get(st.held);
+          if (!o) {
+            this.set({ held: null });
+            break;
+          }
+          const def = this.world.catalog.object(o.def);
+          const { x, y, rot } = this.anchor(lot, def, this.surfacePoint(e, lot) ?? p, st.objRot, e);
+          const plan = planMoveObject(this.world, o.id, level, x, y, rot);
+          const shown = plan.obj ?? { ...o, x, y, rot };
+          this.showPlan(plan.issues[0] === "It's already there." ? { ...plan, issues: ["Click to put it back."] } : plan.cmd ? { ...plan, issues: [] } : plan, e, (bad) =>
+            this.ghostObject(lot, shown, def, bad && plan.issues[0] !== "It's already there."),
+          );
+          if (plan.cmd) this.set({ preview: { x: e.clientX, y: e.clientY, text: "Click to put it here (free)", bad: false } });
+        } else {
+          const o = this.pickObject(e, lot);
+          this.clearPlan();
+          if (o) {
+            this.outlineObject(lot, o, "#2b6cb0");
+            this.set({ preview: { x: e.clientX, y: e.clientY, text: `${this.world.catalog.object(o.def).name}: click to pick up`, bad: false } });
+          }
+        }
+        break;
+      }
+      case "blueprint": {
+        const bp = st.item ? this.blueprint(st.item) : undefined;
+        if (!bp) {
+          this.clearPlan();
+          break;
+        }
+        const [bw, bh] = st.objRot % 2 ? [bp.h, bp.w] : [bp.w, bp.h];
+        const plan = planPlaceBlueprint(this.world, lot.id, bp, pt.x - Math.floor(bw / 2), pt.y - Math.floor(bh / 2), st.objRot);
+        this.showPlan(plan, e, (bad) => {
+          if (!plan.placed) return;
+          const c = bad ? "#e5534b" : "#59c27a";
+          if (bad) {
+            // draw the outline of what didn't fit
+            this.ghostMesh((mb) => {
+              for (const w of plan.placed!.walls) {
+                const b0 = levelBase(lot, w.level);
+                const a: V3 = [w.a.x, b0, w.a.y],
+                  b: V3 = [w.b.x, b0, w.b.y];
+                const d = v3.sub(b, a);
+                const len = Math.hypot(d[0], d[2]);
+                const n: V3 = [d[2] / len, 0, -d[0] / len];
+                mb.box(v3.add(a, v3.mul(n, -WALL_T / 2)), d, [0, 3, 0], v3.mul(n, WALL_T), col(c));
+              }
+            });
+          }
+          for (const o of plan.placed.objects) this.ghostObject(lot, o, this.world.catalog.object(o.def), bad);
+        });
+        break;
+      }
+      case "capture": {
+        if (d?.start && d.moved) {
+          const x0 = Math.min(d.start.x, pt.x),
+            y0 = Math.min(d.start.y, pt.y),
+            x1 = Math.max(d.start.x, pt.x),
+            y1 = Math.max(d.start.y, pt.y);
+          this.ghost.clear();
+          const tiles: { x: number; y: number }[] = [];
+          for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) tiles.push({ x, y });
+          this.highlightTiles(lot, tiles, "#2b6cb0", 0.08);
+          this.set({ preview: { x: e.clientX, y: e.clientY, text: `${x1 - x0} × ${y1 - y0} m: let go to save as a blueprint`, bad: false } });
+        } else {
+          this.clearPlan();
+          this.cursorMarker(lot, pt);
+          this.set({ preview: { x: e.clientX, y: e.clientY, text: "Drag a box around a building", bad: false } });
+        }
+        break;
+      }
       default:
         this.clearPlan();
     }
+  }
+
+  // ------------------------------------------------------------------ objects: anchoring, ghosts, picking
+  /** Where an object goes for a cursor position: centred on the cursor; wall objects turn to face away from the nearest wall. */
+  private anchor(lot: Lot, def: ObjectDef, p: THREE.Vector3, rot: 0 | 1 | 2 | 3, e?: Ptr): { x: number; y: number; rot: 0 | 1 | 2 | 3 } {
+    if (def.place === "wall" && e) {
+      // pointing at a wall: hang it on the side you're looking at
+      const hit = this.pickWall(e, lot, 0.6);
+      if (hit) {
+        const { a, b } = parseWallKey(hit.key);
+        let tile: GP | null = null,
+          r: 0 | 1 | 2 | 3 = 0;
+        if (a.y === b.y) [tile, r] = hit.side === "pos" ? [{ x: Math.min(a.x, b.x), y: a.y - 1 }, 2] : [{ x: Math.min(a.x, b.x), y: a.y }, 0];
+        else if (a.x === b.x) [tile, r] = hit.side === "pos" ? [{ x: a.x, y: Math.min(a.y, b.y) }, 3] : [{ x: a.x - 1, y: Math.min(a.y, b.y) }, 1];
+        if (tile) {
+          const [W, D] = footprint(def, r);
+          return { x: r % 2 ? tile.x : tile.x - Math.floor((W - 1) / 2), y: r % 2 ? tile.y - Math.floor((D - 1) / 2) : tile.y, rot: r };
+        }
+      }
+    }
+    if (def.place === "wall") {
+      const tx = Math.floor(p.x),
+        ty = Math.floor(p.z);
+      const fx = p.x - tx,
+        fy = p.z - ty;
+      const lv = this.state.level;
+      const full = (a: GP, b: GP) => this.world.walls.get(wallKey(lv, a, b))?.kind === "full";
+      // candidate walls around the cursor tile, nearest edge first: N -> faces south (0), W -> east (3), S -> north (2), E -> west (1)
+      const cands: [number, 0 | 1 | 2 | 3][] = [];
+      if (full({ x: tx, y: ty }, { x: tx + 1, y: ty })) cands.push([fy, 0]);
+      if (full({ x: tx, y: ty }, { x: tx, y: ty + 1 })) cands.push([fx, 3]);
+      if (full({ x: tx, y: ty + 1 }, { x: tx + 1, y: ty + 1 })) cands.push([1 - fy, 2]);
+      if (full({ x: tx + 1, y: ty }, { x: tx + 1, y: ty + 1 })) cands.push([1 - fx, 1]);
+      cands.sort((a, b) => a[0] - b[0]);
+      const r = cands.length ? cands[0][1] : rot;
+      const [W, D] = footprint(def, r);
+      // wide wall objects extend along the wall from the cursor tile
+      return { x: r % 2 ? tx : tx - Math.floor((W - 1) / 2), y: r % 2 ? ty - Math.floor((D - 1) / 2) : ty, rot: r };
+    }
+    const [W, D] = footprint(def, rot);
+    void lot;
+    return { x: Math.round(p.x - W / 2), y: Math.round(p.z - D / 2), rot };
+  }
+  /** Where the cursor ray first meets something built on the active level (floor, furniture top), if anywhere. */
+  private surfacePoint(e: Ptr, lot: Lot): THREE.Vector3 | null {
+    const mesh = this.lotMeshes.get(lot.id);
+    if (!mesh) return null;
+    this.raycaster.setFromCamera(this.ndc(e), this.rig.camera);
+    const base = this.base(lot);
+    for (const h of this.raycaster.intersectObject(mesh)) {
+      if (h.point.y < base - 0.05) continue;
+      if (h.point.y > base + 2.6) continue; // walls / ceiling lamps: look further
+      // only horizontal-ish surfaces count (floors, table tops), not wall faces
+      if (h.face && Math.abs(h.face.normal.y) < 0.7) continue;
+      return h.point;
+    }
+    return null;
+  }
+  private ghostObject(lot: Lot, o: Pick<PlacedObject, "x" | "y" | "rot" | "level" | "id" | "sw">, def: ObjectDef, bad: boolean): void {
+    const mb = new MeshBuilder();
+    const sw = def.swatches[Math.min(o.sw, def.swatches.length - 1)];
+    buildObjectModel(mb, def, sw, objectPose(this.world, lot, o, def), bad ? "#e5534b" : undefined);
+    if (mb.empty) return;
+    const m = new THREE.Mesh(mb.geometry(), new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: bad ? 0.55 : 0.8 }));
+    this.ghost.add(m);
+    this.outlineObject(lot, o, bad ? "#e5534b" : "#59c27a", def);
+  }
+  /** World-space box of a placed object (for picking and outlines). */
+  private objectBox(lot: Lot, o: Pick<PlacedObject, "x" | "y" | "rot" | "level" | "id">, def: ObjectDef): THREE.Box3 {
+    const pose = objectPose(this.world, lot, o, def);
+    const [W, D] = footprint(def, o.rot);
+    const box = new THREE.Box3(new THREE.Vector3(o.x, pose.y, o.y), new THREE.Vector3(o.x + W, pose.y + def.h, o.y + D));
+    if (def.place === "wall") {
+      // only the strip against the wall
+      const f = [[0, 1], [-1, 0], [0, -1], [1, 0]][o.rot];
+      if (f[1] > 0) box.max.z = box.min.z + 0.45;
+      if (f[1] < 0) box.min.z = box.max.z - 0.45;
+      if (f[0] > 0) box.max.x = box.min.x + 0.45;
+      if (f[0] < 0) box.min.x = box.max.x - 0.45;
+    }
+    return box;
+  }
+  private outlineObject(lot: Lot, o: Pick<PlacedObject, "x" | "y" | "rot" | "level" | "id">, colour: string, def = this.world.catalog.object((o as PlacedObject).def)): void {
+    const b = this.objectBox(lot, o, def);
+    const g = new THREE.Box3Helper(b, new THREE.Color(colour));
+    this.ghost.add(g);
+  }
+  /** The object under the cursor on the active level (nearest along the view ray). */
+  private pickObject(e: Ptr, lot: Lot): PlacedObject | undefined {
+    this.raycaster.setFromCamera(this.ndc(e), this.rig.camera);
+    const ray = this.raycaster.ray;
+    let best: PlacedObject | undefined,
+      bd = Infinity;
+    const hit = new THREE.Vector3();
+    for (const o of this.world.objects.values()) {
+      if (o.level !== this.state.level || o.x < lot.x || o.y < lot.y || o.x >= lot.x + lot.w || o.y >= lot.y + lot.h) continue;
+      const def = this.world.catalog.object(o.def);
+      const box = this.objectBox(lot, o, def);
+      if (def.h < 0.15) box.max.y = box.min.y + 0.15; // rugs: give them some thickness to click
+      if (!ray.intersectBox(box, hit)) continue;
+      // smaller things on top win ties (a lamp on a table)
+      const d = hit.distanceTo(ray.origin) + (def.place === "counter" ? -0.3 : def.place === "rug" ? 0.5 : 0);
+      if (d < bd) {
+        bd = d;
+        best = o;
+      }
+    }
+    return best;
+  }
+  private dropHeld(): void {
+    if (!this.state?.held) return;
+    const id = this.state.held;
+    this.set({ held: null });
+    const lot = this.activeLot();
+    if (lot) this.rebuildLot(lot.id);
+    void id;
+  }
+  /** Delete key / Sell button while carrying: sell it. */
+  sellHeld(): void {
+    const id = this.state.held;
+    if (!id) return;
+    const p = planSellObject(this.world, id);
+    this.set({ held: null });
+    if (p.cmd && this.exec(p.cmd)) this.toast(`Sold for ${money(-p.cost)}.`);
+    this.clearPlan();
   }
 
   // ------------------------------------------------------------------ terrain strokes (one undo step per drag)
@@ -970,6 +1357,12 @@ export class Game {
     const lot = this.activeLot();
     if (!lot) return;
     const level = this.state.level;
+    const ob = this.pickObject(e, lot);
+    if (ob) {
+      this.setTool("buy", objRef(ob));
+      this.set({ objRot: ob.rot });
+      return this.toast(`Picked ${this.world.catalog.object(ob.def).name}`);
+    }
     const hit = this.pickWall(e, lot);
     if (hit) {
       const oid = this.world.openingBySeg.get(hit.key);
@@ -1019,13 +1412,58 @@ export class Game {
       this.selectLot(l?.id ?? null);
       return;
     }
+    const lot = this.activeLot();
+    if (st.tool === "capture" && lot && d.start) {
+      const p = this.rayPlane(e, this.base(lot));
+      if (p && d.moved) this.captureArea(lot, d.start, { x: Math.round(p.x), y: Math.round(p.z) });
+      this.clearPlan();
+      return;
+    }
+    if (st.tool === "hand" && lot && !st.held) {
+      const o = this.pickObject(e, lot);
+      if (o) {
+        this.set({ held: o.id, objRot: o.rot });
+        this.rebuildLot(lot.id);
+      }
+      this.hover(e);
+      return;
+    }
     const plan = this.plan;
+    if (st.tool === "hand" && st.held && plan?.issues[0] === "Click to put it back.") {
+      this.dropHeld();
+      this.clearPlan();
+      return;
+    }
     if (plan?.cmd) {
       if (plan.cost > this.world.money) this.toast(`Not enough money: that costs ${money(plan.cost)}.`);
-      else this.exec(plan.cmd);
+      else if (this.exec(plan.cmd)) {
+        if (st.tool === "hand") this.dropHeld();
+        if (st.tool === "blueprint") this.toast("Built! Press Ctrl+Z to undo.");
+      }
     } else if (plan?.issues.length) this.toast(plan.issues[0]);
     this.clearPlan();
     this.hover(e);
+  }
+
+  /** Save everything inside the dragged rectangle as a new blueprint. */
+  private captureArea(lot: Lot, a: GP, b: GP): void {
+    const r = { x0: Math.max(lot.x, Math.min(a.x, b.x)), y0: Math.max(lot.y, Math.min(a.y, b.y)), x1: Math.min(lot.x + lot.w, Math.max(a.x, b.x)), y1: Math.min(lot.y + lot.h, Math.max(a.y, b.y)) };
+    if (r.x1 - r.x0 < 1 || r.y1 - r.y0 < 1) return this.toast("Drag a bigger box around the building.");
+    const draft = captureBlueprint(this.world, r, "draft");
+    if (!draft.walls.length && !draft.objects.length) return this.toast("There's nothing inside that box to save.");
+    this.draft = draft;
+    this.set({ naming: { suggestion: `My building ${this.state.myBlueprints.length + 1}`, size: `${draft.w} × ${draft.h} m` } });
+  }
+  /** Finish "Save a building": name it (null = cancel). */
+  nameBlueprint(name: string | null): void {
+    const draft = this.draft;
+    this.draft = null;
+    this.set({ naming: null });
+    if (!draft || !name?.trim()) return;
+    const bp = { ...draft, name: name.trim(), id: `my-${Date.now().toString(36)}` };
+    if (!userBlueprints.add(bp)) return this.toast("Couldn't save the blueprint: the browser's storage is full.");
+    this.set({ myBlueprints: userBlueprints.list(), tool: "blueprint", item: bp.id, objRot: 0 });
+    this.toast(`Saved "${bp.name}". Click to place copies of it.`);
   }
 
   /** Swatch helper for the UI: the item's id with a chosen swatch. */

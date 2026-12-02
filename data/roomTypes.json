@@ -1,0 +1,17 @@
+{
+  "types": [
+    {"id": "lobby", "name": "Lobby", "needs": [["checkin"]], "wants": ["seat", "light", "decor", "info", "luggage"], "priority": 90, "hint": "a check-in desk"},
+    {"id": "kitchen", "name": "Kitchen", "needs": [["cook"]], "wants": ["fridge", "sink", "prep", "dishwash", "light"], "priority": 85, "hint": "a stove or range"},
+    {"id": "bar", "name": "Bar", "needs": [["bar"]], "wants": ["seat", "table", "light", "decor", "fire"], "priority": 80, "hint": "a bar counter"},
+    {"id": "spa", "name": "Spa room", "needs": [["sauna"], ["massage"], ["hot-tub"], ["pool"]], "wants": ["bench", "shower", "decor", "light"], "priority": 75, "hint": "a sauna, massage table, hot tub or pool"},
+    {"id": "rental", "name": "Rental shop", "needs": [["rent-skis"], ["rent-boots"], ["tune"]], "wants": ["register", "tune", "ski-rack", "bench", "light"], "priority": 72, "hint": "a ski or boot rental counter, or a tuning bench"},
+    {"id": "retail", "name": "Retail floor", "needs": [["register", "display"]], "wants": ["light", "decor", "seat"], "priority": 70, "hint": "a cash register and a display"},
+    {"id": "restroom", "name": "Restroom", "needs": [["toilet"]], "wants": ["sink", "light"], "priority": 65, "hint": "a toilet"},
+    {"id": "locker", "name": "Locker room", "needs": [["locker"]], "wants": ["bench", "boot-dry", "ski-rack", "shower", "light"], "priority": 60, "hint": "lockers"},
+    {"id": "guest", "name": "Guest room", "needs": [["sleep"]], "wants": ["wardrobe", "light", "seat", "decor", "tv"], "priority": 55, "hint": "a bed"},
+    {"id": "staff", "name": "Staff room", "needs": [["staff"]], "wants": ["seat", "table", "coffee", "light"], "priority": 50, "hint": "staff lockers or a staff desk"},
+    {"id": "dining", "name": "Dining room", "needs": [["table", "seat"]], "wants": ["light", "decor", "fire"], "priority": 71, "hint": "a table and chairs"},
+    {"id": "lounge", "name": "Lounge", "needs": [["seat", "fire"], ["seat", "tv"], ["seat", "games"]], "wants": ["table", "light", "decor"], "priority": 40, "hint": "seating with a fireplace, TV or games"},
+    {"id": "storage", "name": "Storage", "needs": [["storage"]], "wants": ["light"], "priority": 10, "hint": "shelving"}
+  ]
+}

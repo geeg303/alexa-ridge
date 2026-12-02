@@ -1,0 +1,116 @@
+// Save / load: the whole game as plain JSON. Terrain is stored as differences from the seed's generated terrain.
+import type { Catalog } from "./catalog";
+import type { PlacedObject } from "./objects";
+import type { Roof } from "./roofs";
+import type { Stair } from "./stairs";
+import type { Opening, Wall } from "./walls";
+import { World } from "./world";
+
+export const SAVE_VERSION = 1;
+export const SAVE_TAG = "alexa-ridge";
+
+export interface SaveFile {
+  game: typeof SAVE_TAG;
+  version: number;
+  savedAt: string;
+  name?: string;
+  seed: number;
+  money: number;
+  nextId: number;
+  lots: { id: number; owned: boolean; foundation: number }[];
+  walls: Wall[];
+  openings: Opening[];
+  floors: [string, string][];
+  roofs: Roof[];
+  stairs: Stair[];
+  objects: PlacedObject[];
+  roomTypes: [string, string][];
+  terrain: { heights: [number, number][]; ground: [number, number][] };
+}
+
+const baseTerrain = new Map<number, World>();
+function base(seed: number, cat?: Catalog): World {
+  let w = baseTerrain.get(seed);
+  if (!w) {
+    w = new World(seed, undefined, cat);
+    baseTerrain.set(seed, w);
+  }
+  return w;
+}
+
+export function serializeWorld(world: World, name?: string): SaveFile {
+  const b = base(world.seed, world.catalog).terrain;
+  const heights: [number, number][] = [];
+  const ground: [number, number][] = [];
+  const t = world.terrain;
+  for (let i = 0; i < t.heights.length; i++) if (t.heights[i] !== b.heights[i]) heights.push([i, t.heights[i]]);
+  for (let i = 0; i < t.ground.length; i++) if (t.ground[i] !== b.ground[i]) ground.push([i, t.ground[i]]);
+  const byKey = <T,>(m: Map<string, T>) => [...m.entries()].sort((p, q) => (p[0] < q[0] ? -1 : p[0] > q[0] ? 1 : 0)).map(([, v]) => v);
+  return {
+    game: SAVE_TAG,
+    version: SAVE_VERSION,
+    savedAt: new Date().toISOString(),
+    ...(name ? { name } : {}),
+    seed: world.seed,
+    money: world.money,
+    nextId: world.nextId,
+    lots: world.lots.map((l) => ({ id: l.id, owned: l.owned, foundation: l.foundation })),
+    walls: byKey(world.walls).map((w) => ({ ...w, a: { ...w.a }, b: { ...w.b }, ...(w.cover ? { cover: { ...w.cover } } : {}) })),
+    openings: byKey(world.openings).map((o) => ({ ...o, segs: [...o.segs] })),
+    floors: [...world.floors.entries()].sort((p, q) => (p[0] < q[0] ? -1 : 1)),
+    roofs: byKey(world.roofs).map((r) => ({ ...r })),
+    stairs: byKey(world.stairs).map((s) => ({ ...s })),
+    objects: byKey(world.objects).map((o) => ({ ...o })),
+    roomTypes: [...world.roomTypes.entries()].sort((p, q) => (p[0] < q[0] ? -1 : 1)),
+    terrain: { heights, ground },
+  };
+}
+
+export interface LoadResult {
+  world: World;
+  warnings: string[];
+}
+
+/** Builds a World from a save. Throws on files that aren't saves; skips (with a warning) content the catalog no longer has. */
+export function loadWorld(data: unknown, cat?: Catalog): LoadResult {
+  const s = data as SaveFile;
+  if (!s || typeof s !== "object" || s.game !== SAVE_TAG) throw new Error("That file isn't an Alexa Ridge save.");
+  if (typeof s.version !== "number" || s.version > SAVE_VERSION) throw new Error(`This save is from a newer version of the game (v${s.version}).`);
+  const world = new World(s.seed, undefined, cat);
+  const c = world.catalog;
+  const warnings: string[] = [];
+  const known = (what: string, id: string, has: (id: string) => unknown) => {
+    try {
+      has(id);
+      return true;
+    } catch {
+      warnings.push(`Skipped a ${what} the game no longer has (${id}).`);
+      return false;
+    }
+  };
+  world.money = s.money;
+  world.nextId = s.nextId;
+  for (const l of s.lots ?? []) {
+    const lot = world.lot(l.id);
+    if (lot) {
+      lot.owned = !!l.owned;
+      lot.foundation = l.foundation ?? 0;
+    }
+  }
+  for (const w of s.walls ?? []) if (known("wall style", w.style, c.wallStyle)) world.addWall({ ...w });
+  for (const o of s.openings ?? []) if (known("door or window", o.def, c.opening) && o.segs.every((k) => world.walls.has(k))) world.addOpening({ ...o });
+  for (const [k, ref] of s.floors ?? []) world.floors.set(k, ref);
+  for (const r of s.roofs ?? []) world.roofs.set(r.id, { ...r });
+  for (const st of s.stairs ?? []) if (known("staircase", st.def, c.stair)) world.stairs.set(st.id, { ...st });
+  for (const o of s.objects ?? []) if (known("object", o.def, c.object)) world.objects.set(o.id, { ...o });
+  for (const [k, v] of s.roomTypes ?? []) if (c.roomTypes.some((t) => t.id === v)) world.roomTypes.set(k, v);
+  for (const [i, v] of s.terrain?.heights ?? []) world.terrain.heights[i] = v;
+  for (const [i, v] of s.terrain?.ground ?? []) world.terrain.ground[i] = v;
+  return { world, warnings };
+}
+
+/** A short description for the load menu. */
+export function describeSave(s: SaveFile): string {
+  const owned = s.lots.filter((l) => l.owned).length;
+  return `${owned} lot${owned === 1 ? "" : "s"}, ${s.walls.length} m of wall, ${s.objects.length} object${s.objects.length === 1 ? "" : "s"}, $${Math.round(s.money).toLocaleString("en-US")}`;
+}

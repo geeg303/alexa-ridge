@@ -4,6 +4,7 @@ import { floorSwatches, parseRef, type Swatch as Sw } from "../core/catalog";
 import { MAX_LEVEL, MIN_LEVEL } from "../core/types";
 import type { Game, ToolId, UIState } from "../game/engine";
 import { levelName, money } from "../game/engine";
+import { BuyPanel, BlueprintPanel, RoomsPanel, GameMenu, NameBox, PANELS } from "./panels";
 
 function useGame(game: Game): UIState {
   const [s, setS] = useState(game.state);
@@ -68,6 +69,7 @@ export function App({ game }: { game: Game }) {
             ⌂ Village
           </button>
         ) : null}
+        <GameMenu game={game} s={s} />
       </header>
 
       {s.mode === "village" && (
@@ -109,11 +111,12 @@ export function App({ game }: { game: Game }) {
       {s.mode === "lot" && lot?.owned && <BuildPanel game={game} s={s} />}
 
       {s.preview && (
-        <div class={"preview" + (s.preview.bad ? " bad" : "")} style={{ left: s.preview.x + 16, top: s.preview.y + 14 }} data-testid="preview">
+        <div class={"preview" + (s.preview.bad ? " bad" : "")} style={{ left: `${s.preview.x + 16}px`, top: `${s.preview.y + 14}px` }} data-testid="preview">
           {s.preview.text}
         </div>
       )}
       {s.toast && <div class="toast">{s.toast}</div>}
+      {s.naming && <NameBox game={game} suggestion={s.naming.suggestion} size={s.naming.size} />}
     </div>
   );
 }
@@ -169,6 +172,29 @@ function SwatchCard(p: { game: Game; s: UIState; id: string; title: string; sub:
 }
 
 function BuildPanel({ game, s }: { game: Game; s: UIState }) {
+  return (
+    <div class="buildpanel" data-testid="build-panel">
+      <div class="panels">
+        {PANELS.map((p) => (
+          <button class={s.panel === p.id ? "on" : ""} onClick={() => game.setPanel(p.id)} data-testid={`panel-${p.id}`}>
+            <span>{p.icon}</span> {p.label}
+          </button>
+        ))}
+        <div class="spacer" />
+        <span class="muted">
+          {levelName(s.level)}: {s.rooms ? `${s.rooms} room${s.rooms > 1 ? "s" : ""}` : "no rooms"}
+          {s.foundation ? ` · ${s.foundation} m foundation` : ""}
+        </span>
+      </div>
+      {s.panel === "build" && <BuildTools game={game} s={s} />}
+      {s.panel === "buy" && <BuyPanel game={game} s={s} />}
+      {s.panel === "blueprints" && <BlueprintPanel game={game} s={s} />}
+      {s.panel === "rooms" && <RoomsPanel game={game} s={s} />}
+    </div>
+  );
+}
+
+function BuildTools({ game, s }: { game: Game; s: UIState }) {
   const cat = game.world.catalog;
   const lot = s.lotId ? game.world.lot(s.lotId) : undefined;
   let cards: preact.JSX.Element[] = [];
@@ -312,30 +338,26 @@ function BuildPanel({ game, s }: { game: Game; s: UIState }) {
       </>
     );
   } else if (s.tool === "sell") {
-    hint = "Click a door, window, staircase or roof to sell it, or drag along walls to remove them. Full refund for now.";
+    hint = "Click furniture, a door, window, staircase or roof to sell it, or drag along walls to remove them. Full refund for now.";
   } else if (s.tool === "eyedropper") {
-    hint = "Click any wall side, floor, door, window, stairs or roof to copy its style. Tip: Ctrl+click does this with any tool.";
+    hint = "Click any furniture, wall side, floor, door, window, stairs or roof to copy its style. Tip: Ctrl+click does this with any tool.";
   }
+  void lot;
   return (
-    <div class="buildpanel" data-testid="build-panel">
+    <>
       <div class="tabs">
         {TABS.map((t) => (
           <button class={s.tool === t.tool ? "on" : ""} onClick={() => game.setTool(t.tool)} data-testid={`tool-${t.tool}`}>
             <span>{t.icon}</span> {t.label}
           </button>
         ))}
-        <div class="spacer" />
-        <span class="muted">
-          {levelName(s.level)}: {s.rooms ? `${s.rooms} room${s.rooms > 1 ? "s" : ""}` : "no rooms"}
-          {lot && lot.foundation ? ` · ${lot.foundation} m foundation` : ""}
-        </span>
       </div>
       {cards.length > 0 && <div class="cards">{cards}</div>}
       <div class="hintrow">
         <span class="muted">{hint}</span>
         {extra}
       </div>
-    </div>
+    </>
   );
 }
 

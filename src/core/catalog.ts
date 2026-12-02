@@ -6,6 +6,15 @@ import coverData from "../../data/wallCoverings.json";
 import roofData from "../../data/roofs.json";
 import stairData from "../../data/stairs.json";
 import groundData from "../../data/ground.json";
+import roomTypeData from "../../data/roomTypes.json";
+import { validateObjects, type ObjectDef, type ObjSwatch, type RoomTypeDef } from "./objectDefs";
+
+// every data/objects/*.json file contributes objects (sorted by file name for a stable catalog order)
+const objectFiles = import.meta.glob("../../data/objects/*.json", { eager: true, import: "default" }) as Record<string, { objects: ObjectDef[] }>;
+const allObjects = (): ObjectDef[] =>
+  Object.keys(objectFiles)
+    .sort()
+    .flatMap((k) => objectFiles[k].objects);
 
 export type WallKind = "full" | "half" | "fence";
 
@@ -51,6 +60,8 @@ export interface WallCovering {
   pattern: WallPattern;
   swatches: Swatch[];
 }
+
+export type { ObjectDef, ObjSwatch, RoomTypeDef };
 
 export type Prim =
   | { s: "box"; u: [number, number]; y: [number, number]; z: [number, number]; m: string }
@@ -109,9 +120,15 @@ export interface CatalogData {
   roofMaterials: RoofMaterial[];
   stairs: StairDef[];
   ground: GroundDef[];
+  objects: ObjectDef[];
+  roomTypes: RoomTypeDef[];
 }
 
 export interface Catalog extends CatalogData {
+  object(id: string): ObjectDef;
+  hasObject(id: string): boolean;
+  roomTypeDef(id: string): RoomTypeDef;
+  objLook(ref: string): { def: ObjectDef; sw: ObjSwatch };
   wallStyle(id: string): WallStyle;
   floor(id: string): FloorCovering;
   opening(id: string): OpeningDef;
@@ -145,6 +162,8 @@ const defaultData = (): CatalogData => ({
   roofMaterials: roofData.materials as RoofMaterial[],
   stairs: stairData.items as StairDef[],
   ground: groundData.ground as GroundDef[],
+  objects: allObjects(),
+  roomTypes: roomTypeData.types as RoomTypeDef[],
 });
 
 export function makeCatalog(overrides: Partial<CatalogData> = {}): Catalog {
@@ -161,8 +180,18 @@ export function makeCatalog(overrides: Partial<CatalogData> = {}): Catalog {
   const wallCovering = idx(d.wallCoverings, "wall covering");
   const roofMaterial = idx(d.roofMaterials, "roof material");
   const pick = <T,>(xs: T[], i: number) => xs[Math.max(0, Math.min(xs.length - 1, i))];
+  const object = idx(d.objects, "object");
+  const objIds = new Set(d.objects.map((o) => o.id));
   return {
     ...d,
+    object,
+    hasObject: (id) => objIds.has(id),
+    roomTypeDef: idx(d.roomTypes, "room type"),
+    objLook(ref) {
+      const r = parseRef(ref);
+      const def = object(r.id);
+      return { def, sw: pick(def.swatches, r.sw) };
+    },
     wallStyle: idx(d.wallStyles, "wall style"),
     floor,
     opening: idx(d.openings, "opening"),
@@ -259,6 +288,7 @@ export function validateCatalog(c: Catalog): string[] {
       if (p.s !== "box" && p.s !== "disc") errs.push(`opening ${o.id}: unknown shape`);
     }
   }
+  errs.push(...validateObjects(c.objects, c.roomTypes));
   return errs;
 }
 

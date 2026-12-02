@@ -16,6 +16,8 @@ import { col, MeshBuilder, v3, type V3 } from "./meshBuilder";
 import { baseColor, drawPattern } from "./patterns";
 import { buildRoof } from "./roofs";
 import { buildStair } from "./stairs";
+import { buildLotObjects } from "./objectsView";
+import { backSegments } from "../core/objects";
 
 export type WallView = "up" | "cutaway" | "down";
 export const WALL_T = 0.14;
@@ -54,16 +56,23 @@ export interface LotViewOptions {
   camDir: [number, number];
   /** the level being edited (lot mode); null = village view (all levels >= 0, walls up, roofs on) */
   activeLevel: number | null;
+  /** objects not to draw (e.g. the one the hand tool is carrying) */
+  hidden?: Set<string>;
 }
 
 export function buildLotMesh(world: World, lot: Lot, opt: LotViewOptions): THREE.BufferGeometry | null {
   const mb = new MeshBuilder();
   const top = opt.activeLevel ?? MAX_LEVEL;
   const bottom = opt.activeLevel === null ? 0 : MIN_LEVEL;
+  const shownHeights = new Map<string, number>();
   for (let level = bottom; level <= top; level++) {
     const isActive = opt.activeLevel === level;
-    buildLevel(mb, world, lot, level, isActive ? opt.view : "up", opt.camDir, isActive ? detectRooms(world, lot, level) : null);
+    buildLevel(mb, world, lot, level, isActive ? opt.view : "up", opt.camDir, isActive ? detectRooms(world, lot, level) : null, shownHeights);
   }
+  // furniture: hide wall objects whose wall has been cut down below them
+  buildLotObjects(mb, world, lot, (l) => l >= bottom && l <= top, opt.hidden, (o, def) =>
+    backSegments(o, def).every((k) => (shownHeights.get(k) ?? 3) >= (def.elev ?? 0) + def.h - 0.05),
+  );
   if (lot.foundation > 0 && top >= 0) buildFoundation(mb, world, lot);
   // roofs: below the active level always; on the active level only with walls up; above it never
   for (const r of world.roofs.values()) {
@@ -105,7 +114,7 @@ function gableColor(world: World, lot: Lot, level: number, box: { x0: number; y0
   return best;
 }
 
-function buildLevel(mb: MeshBuilder, world: World, lot: Lot, level: number, view: WallView, camDir: [number, number], rm: RoomMap | null): void {
+function buildLevel(mb: MeshBuilder, world: World, lot: Lot, level: number, view: WallView, camDir: [number, number], rm: RoomMap | null, shownHeights: Map<string, number>): void {
   const base = levelBase(lot, level);
   const walls = lotWalls(world, lot, level);
   const posts = postPoints(walls);
@@ -128,6 +137,7 @@ function buildLevel(mb: MeshBuilder, world: World, lot: Lot, level: number, view
     return full;
   };
   const hOf = new Map(walls.map((w) => [w.key, heightOf(w)]));
+  for (const [k, h] of hOf) shownHeights.set(k, h);
   for (const p of posts.values()) p.h = Math.max(...p.walls.map((w) => hOf.get(w.key)!));
 
   for (const w of walls) {
