@@ -42,6 +42,7 @@ import type { Guest, SimState } from "../core/sim/types";
 import { liftPoint } from "../core/sim/skiNav";
 import { GuestsView, headingOf, type GuestPos, type GuestPose } from "../render/guests";
 import { WeatherView } from "../render/weather";
+import { countNear, liftProximity, Sound, type SfxName } from "../audio/sound";
 import { OverlayView, type OverlayKind } from "../render/overlays";
 import type { Ops } from "../core/sim/types";
 
@@ -139,6 +140,7 @@ export interface UIState {
   speed: SimState["speed"];
   simV: number; // bumps when the sim advanced (UI refresh)
   overlay: OverlayKind; // M7 map overlay
+  stats: boolean; // M8: frame stats box (F3)
 }
 
 const DEFAULT_ITEM: Record<ToolId, string | null> = {
@@ -209,6 +211,10 @@ export class Game {
   private skiLabels: { el: HTMLDivElement; x: number; y: number; z: number }[] = [];
   state: UIState;
   readonly sim: Sim;
+  readonly sound = new Sound();
+  private soundTimer = 0;
+  private lastMoney = 0;
+  private lastAlerts = 0;
   private guestsView: GuestsView;
   private weatherView!: WeatherView;
   private overlayView!: OverlayView;
@@ -288,6 +294,7 @@ export class Game {
       speed: 0,
       simV: 0,
       overlay: "none",
+      stats: new URLSearchParams(location.search).has("perf"),
     };
     this.setupScene();
     this.world.sim ??= newSim(this.world);
@@ -295,6 +302,9 @@ export class Game {
     this.sim = new Sim(this.world, this.world.sim);
     this.simDay = this.sim.state.day;
     this.guestsView = new GuestsView(this.scene, this.world);
+    this.sound.attachUnlock();
+    this.lastMoney = this.world.money;
+    this.lastAlerts = this.sim.state.alerts?.length ?? 0;
     this.overlayView = new OverlayView(this.scene);
     this.world.onChange((kinds, lots) => {
       if (kinds.has("terrain")) updateTerrainMesh(this.terrainMesh, this.world);
@@ -320,8 +330,36 @@ export class Game {
 
   // ------------------------------------------------------------------ simulation (M6)
   setSpeed(speed: SimState["speed"]): void {
+    if (speed !== this.sim.state.speed) this.sound.play("click");
     this.sim.state.speed = speed;
     this.set({ speed });
+  }
+  setStats(on = !this.state.stats): void {
+    this.set({ stats: on });
+  }
+  private soundTick(dt: number): void {
+    this.soundTimer += dt;
+    if (this.soundTimer < 0.25) return;
+    this.soundTimer = 0;
+    const st = this.sim.state;
+    // money coming in, alerts, the season's end
+    if (this.world.money - this.lastMoney >= 100 && st.speed !== 0) this.sound.play("cash");
+    this.lastMoney = this.world.money;
+    const al = st.alerts ?? [];
+    if (al.length < this.lastAlerts) this.lastAlerts = 0;
+    for (const a of al.slice(this.lastAlerts)) this.sound.play(a.kind === "season" ? "season" : a.bad ? "alertBad" : "alert");
+    this.lastAlerts = al.length;
+    // ambience around where the camera is looking
+    const t = this.rig.target,
+      min = this.sim.minute(),
+      d = this.world.catalog.economy.day;
+    const lo = this.state.mode === "mountain" ? 25 : 12;
+    const guestsNear = countNear(st.guests.filter((g) => g.act.k !== "gone" && g.act.k !== "sleep"), t.x, t.z, Math.min(80, Math.max(lo, this.rig.dist * 0.5)));
+    const liftsRunning = st.speed !== 0 && min >= d.liftsOpen && min < d.liftsClose;
+    const running = [...this.world.lifts.values()].filter((l) => !st.liftOps?.[l.id]?.closed && !st.liftOps?.[l.id]?.broken);
+    const zoomFade = 1 - Math.min(1, Math.max(0, (this.rig.dist - 60) / 600));
+    const liftNear = liftsRunning ? liftProximity(running, t.x, t.z, 40 + this.rig.dist * 0.25) * zoomFade : 0;
+    this.sound.ambience({ weather: st.weather?.kind ?? null, wind: st.weather?.wind ?? 0, minute: st.weather ? min : 600, mode: this.state.mode, guestsNear, liftNear, speed: st.speed, paused: st.speed === 0 || st.showReport != null });
   }
   setOverlay(kind: OverlayKind): void {
     this.set({ overlay: kind });
@@ -360,8 +398,13 @@ export class Game {
   }
   private tickSim(dt: number): void {
     if (this.sim.state.showReport != null && this.sim.state.speed !== 0) this.setSpeed(0); // season over: paused while the report is up
+    const ts = performance.now();
     const n = this.sim.advance(dt);
+    const tg = performance.now();
     this.drawGuests();
+    this.perf.sim += (tg - ts - this.perf.sim) * 0.05;
+    this.perf.guests += (performance.now() - tg - this.perf.guests) * 0.05;
+    this.soundTick(dt);
     this.overlayTimer += dt;
     if (this.state.overlay !== "none" && this.overlayTimer > 0.3) this.refreshOverlay();
     // chairs move with the clock (riders travel at the same speed); stopped when paused or the lifts are closed
@@ -466,6 +509,7 @@ export class Game {
 
   // ------------------------------------------------------------------ public actions (UI)
   setTool(tool: ToolId, item?: string | null): void {
+    this.sound.play("click");
     if (tool !== "hand") this.dropHeld();
     this.clearPlan();
     if (this.state.mode === "mountain") {
@@ -489,6 +533,7 @@ export class Game {
   }
   /** Bottom panel: Build tools, Buy catalog, Blueprints, Rooms. */
   setPanel(panel: Panel): void {
+    this.sound.play("click");
     const tool: ToolId = panel === "build" ? "room" : panel === "buy" ? "buy" : panel === "blueprints" ? "blueprint" : "select";
     if (panel === "business") this.refreshBusinesses();
     this.dropHeld();
@@ -599,6 +644,7 @@ export class Game {
     this.toast(`You bought ${this.world.lot(this.state.lotId)!.name}!`);
   }
   enterLot(id: number): void {
+    this.sound.play("click");
     const lot = this.world.lot(id);
     if (!lot) return;
     this.clearPlan();
@@ -638,6 +684,7 @@ export class Game {
   }
   // ------------------------------------------------------------------ mountain: actions
   enterMountain(): void {
+    this.sound.play("click");
     if (this.state.mode === "lot") this.exitToVillage();
     this.clearPlan();
     this.set({ mode: "mountain", tool: this.state.mtnPanel === "lifts" ? "lift" : this.state.mtnPanel === "trails" ? "trail" : "select", item: this.state.mtnPanel === "lifts" ? this.state.item && this.world.catalog.lifts.some((l) => l.id === this.state.item) ? this.state.item : "double" : null, liftBase: null, lotId: null });
@@ -776,22 +823,33 @@ export class Game {
     this.exec(p.cmd);
   }
   undo(): void {
-    if (this.history.undo(this.world)) this.toast(`Undid: ${this.history.peekRedo()?.label}`);
+    if (this.history.undo(this.world)) (this.toast(`Undid: ${this.history.peekRedo()?.label}`), this.sound.play("undo"));
     this.syncState();
   }
   redo(): void {
     const label = this.history.peekRedo()?.label;
-    if (this.history.redo(this.world)) this.toast(`Redid: ${label}`);
-    else if (label) this.toast("Not enough money to redo that.");
+    if (this.history.redo(this.world)) (this.toast(`Redid: ${label}`), this.sound.play("undo"));
+    else if (label) (this.toast("Not enough money to redo that."), this.sound.play("error"));
     this.syncState();
   }
   private exec(c: Command): boolean {
     if (!this.history.exec(this.world, c)) {
       this.toast(`Not enough money: that costs ${money(c.cost)}.`);
+      this.sound.play("error");
       return false;
     }
+    this.sound.play(this.sfxFor(c));
     this.syncState();
     return true;
+  }
+  /** Which sound an edit makes, from what it was and the tool in use. */
+  private sfxFor(c: Command): SfxName {
+    if (c.cost < 0) return "sell";
+    const t = this.state.tool as string;
+    if (this.state.mode === "mountain") return t === "trail" ? "trail" : t === "lift" ? "lift" : "click";
+    if (t === "wall" || t === "room" || t === "roof" || t === "stairs") return "wall";
+    if (t === "sell") return "sell";
+    return "place";
   }
   private roofMaterial(): string {
     return this.state.tool === "roof" && this.state.item ? this.state.item : "roof-shingle";
@@ -1079,6 +1137,8 @@ export class Game {
     this.scene.add(this.grid);
   }
 
+  /** Frame timing (ms, smoothed) for the performance pass: total JS per frame, and its parts. Read by the perf test. */
+  readonly perf = { frame: 0, sim: 0, guests: 0, render: 0, labels: 0, frames: 0 };
   private frame(): void {
     const now = performance.now();
     const raw = (now - this.last) / 1000;
@@ -1113,8 +1173,17 @@ export class Game {
     const fresh = !st.weather;
     this.weatherView.setWeather(fresh ? null : st.weather!, fresh ? 600 : this.sim.minute());
     this.weatherView.update(dt, this.rig.camera, this.rig.target, this.rig.dist);
+    const t1 = performance.now();
     this.renderer.render(this.scene, this.rig.camera);
+    const t2 = performance.now();
     this.placeLabels();
+    const t3 = performance.now();
+    const p = this.perf,
+      k = 0.05;
+    p.render += (t2 - t1 - p.render) * k;
+    p.labels += (t3 - t2 - p.labels) * k;
+    p.frame += (t3 - now - p.frame) * k;
+    p.frames++;
   }
 
   // ------------------------------------------------------------------ rooms: types + floating labels
@@ -1361,6 +1430,15 @@ export class Game {
       if (k === " ") {
         e.preventDefault();
         this.setSpeed(this.sim.state.speed === 0 ? 1 : 0);
+        return;
+      }
+      if (e.key === "F3") {
+        e.preventDefault();
+        this.setStats();
+        return;
+      }
+      if (k === "1" || k === "2" || k === "3" || k === "4") {
+        this.setSpeed(([1, 3, 10, 100] as const)[Number(k) - 1]);
         return;
       }
       if (k === "q") this.rotate(-1);

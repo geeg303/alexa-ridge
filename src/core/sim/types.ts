@@ -70,6 +70,8 @@ export interface Guest {
   thoughts: Thought[]; // newest last, at most 6
   /** things this guest won't try again today (place ids / lift ids they found useless) */
   avoid: string[];
+  /** complaint/praise topics already counted for this guest today */
+  tallied?: string[];
 }
 
 export interface LiftState {

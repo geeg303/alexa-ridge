@@ -143,7 +143,7 @@ function BusinessDetail({ game, b }: { game: Game; b: Business }) {
                   </span>
                 );
               })}
-              <span class="muted">Wages: {money(b.wages)} / day (paid from M6, when guests arrive)</span>
+              <span class="muted">Wages: {money(b.wages)} / day, paid while it's open</span>
             </span>
           </label>
         )}

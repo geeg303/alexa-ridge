@@ -9,7 +9,7 @@ import { buildSkiGraph } from "../src/core/sim/skiNav";
 import type { TrailSnow, WeatherDay } from "../src/core/sim/types";
 import { breakdownChance, defaultOps, finishControl, morningSnow, newLiftOps, passBuyers, rollWeather, seasonDate, weatherClosures } from "../src/core/sim/weather";
 import { World } from "../src/core/world";
-import { buildDemoResort } from "./demoResort";
+import { buildDemoResort } from "../src/dev/demoResort";
 
 const W = catalog.weather;
 const day = (o: Partial<WeatherDay>): WeatherDay => ({ kind: "cloudy", tempHigh: -4, tempLow: -10, snowfall: 0, wind: 15, ...o });

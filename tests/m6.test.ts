@@ -9,7 +9,7 @@ import { newSim, Sim } from "../src/core/sim/sim";
 import { planBizSettings, villageBusinesses } from "../src/core/businesses";
 import { loadWorld, serializeWorld } from "../src/core/save";
 import { resort, run } from "./resort";
-import { buildDemoResort } from "./demoResort";
+import { buildDemoResort } from "../src/dev/demoResort";
 import { World } from "../src/core/world";
 import { History } from "../src/core/commands";
 
@@ -29,7 +29,7 @@ describe("navigation", () => {
     expect(cafe.goals.food!.length).toBeGreaterThan(0);
     const f = flowField(g, cafe.goals.food!);
     const start = nearestWalkable(g, 0, g.n / 2, g.n - 1);
-    expect(isFinite(f.dist[start])).toBe(true);
+    expect(isFinite(f.dist(start))).toBe(true);
     // a closed box with no door: inside is unreachable
     const l = s.w.lots.find((x) => x.owned && ![...s.w.walls.values()].some((wl) => wl.a.x >= x.x && wl.a.x <= x.x + x.w && wl.a.y >= x.y && wl.a.y <= x.y + x.h))!;
     if (l) {
@@ -44,7 +44,7 @@ describe("navigation", () => {
         run(s, planWalls(s.w, l.id, 0, a, b, "wall-plaster"));
       const g2 = buildNav(s.w);
       const f2 = flowField(g2, [nodeOf(g2, 0, x0 + 1, y0 + 1)]);
-      expect(f2.dist[nearestWalkable(g2, 0, g2.n / 2, g2.n - 1)]).toBe(Infinity);
+      expect(f2.dist(nearestWalkable(g2, 0, g2.n / 2, g2.n - 1))).toBe(Infinity);
     }
   });
 });

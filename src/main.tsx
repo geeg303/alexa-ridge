@@ -45,4 +45,13 @@ function boot(): void {
   (window as unknown as { __alexaPlan: unknown }).__alexaPlan = { ...plan, ...build2, ...objects, ...blueprints, ...trails, ...lifts, ...skiNetwork, wallKey };
   render(<App game={game} />, document.getElementById("ui")!);
   if (note) setTimeout(() => game.toast(note), 300);
+  // ?bench=1: build the performance reference scene (30 built lots, ~500 guests) and show the frame stats
+  if (new URLSearchParams(location.search).has("bench")) {
+    void import("./dev/referenceScene").then(({ buildReferenceScene }) => {
+      const r = buildReferenceScene(game.world, game.history, { sim: game.sim });
+      game.setStats(true);
+      game.setSpeed(1);
+      game.toast(`Reference scene: ${r.built} buildings, ${game.sim.state.guests.filter((g) => g.act.k !== "gone").length} guests. Press F3 to hide the stats.`);
+    });
+  }
 }
