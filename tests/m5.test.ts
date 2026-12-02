@@ -194,6 +194,19 @@ describe("ski network", () => {
     expect(texts.some((t) => /ends nowhere/.test(t))).toBe(true);
     expect(texts.some((t) => /no way up/.test(t))).toBe(true);
   });
+  it("branches and siblings: a run leaving part-way down another links to it; runs sharing a start don't", () => {
+    const s = planeWorld(15);
+    run(s, planLift(s.w, "quad", { x: 128, z: -30 }, { x: 128, z: -600 }));
+    run(s, planTrail(s.w, line(150, -590, -30), { width: 20 })); // main run
+    run(s, planTrail(s.w, line(110, -590, -40).map((p, i) => ({ x: p.x - (i > 10 ? 30 : 0), z: p.z })), { width: 20 })); // sibling from the same top
+    run(s, planTrail(s.w, [{ x: 150, z: -300 }, { x: 240, z: -200 }, { x: 240, z: -30 }], { width: 20 })); // branch off the main run
+    const n = skiNetwork(s.w);
+    const [main, sib, branch] = [...s.w.trails.values()].map((t) => n.trailLinks.get(t.id)!);
+    expect(main.from).toEqual(["Alpine Chair"]);
+    expect(sib.from).toEqual(["Alpine Chair"]);
+    expect(branch.from).toContain([...s.w.trails.values()][0].name);
+    expect(branch.to).toContain("the village");
+  });
   it("a lift with no trail from its top is flagged", () => {
     const s = planeWorld(15);
     run(s, planLift(s.w, "tbar", { x: 128, z: -30 }, { x: 128, z: -400 }));

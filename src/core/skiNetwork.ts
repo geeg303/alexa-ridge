@@ -67,18 +67,22 @@ export function skiNetwork(world: World): SkiNetwork {
     }
     for (const o of trails) {
       if (o === t) continue;
-      // t starts on o (a branch) / t ends on o (a merge)
-      if (onTrail(s, o) && !near(s, o.points[o.points.length - 1], 0)) {
+      const oStart = o.points[0],
+        oEnd = o.points[o.points.length - 1];
+      // t branches off o part-way down (not two runs leaving the same spot, and not o's bottom: that's a chain, below)
+      if (onTrail(s, o) && !near(s, oStart) && !near(s, oEnd)) {
         edges.push({ from: `trail:${o.id}:start`, to: `trail:${t.id}:start`, kind: "link" });
         links.from.push(o.name);
       }
-      if (onTrail(e, o) && !near(e, o.points[0], 0)) {
-        edges.push({ from: `trail:${t.id}:end`, to: `trail:${o.id}:end`, kind: "link" });
-        links.to.push(o.name);
-      } else if (near(e, o.points[0])) {
+      if (near(e, oStart)) {
+        // a chain: t's bottom is o's top
         edges.push({ from: `trail:${t.id}:end`, to: `trail:${o.id}:start`, kind: "link" });
         links.to.push(o.name);
         trailLinks.get(o.id)!.from.push(t.name);
+      } else if (onTrail(e, o) && !near(e, oEnd)) {
+        // a merge part-way down o (not two runs finishing at the same spot)
+        edges.push({ from: `trail:${t.id}:end`, to: `trail:${o.id}:end`, kind: "link" });
+        links.to.push(o.name);
       }
     }
     if (atVillage(world, e)) {
