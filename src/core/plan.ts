@@ -9,6 +9,7 @@ import type { Lot } from "./terrain";
 import type { GP, Quarter } from "./types";
 import { canon, diagTile, floorKey, isDiagonal, parseWallKey, rectRuns, splitRun, wallKey, type Opening, type Wall } from "./walls";
 import type { World } from "./world";
+import { objectsCutByWall, objectsOnTiles, objectsOnWalls, objectTiles } from "./objects";
 
 export interface Plan {
   cmd: Command | null;
@@ -76,6 +77,13 @@ function wallsFromRuns(world: World, lot: Lot, level: number, runs: [GP, GP][], 
     if (!wallSupported(world, w, plannedFloors)) {
       issues.push("Upper-floor walls need a wall or floor underneath them.");
       return [];
+    }
+    for (const w of out.values()) {
+      const cut = objectsCutByWall(world, level, w.a, w.b);
+      if (cut.length) {
+        issues.push(`Move the ${world.catalog.object(cut[0].def).name.toLowerCase()} first: the wall would go through it.`);
+        return [];
+      }
     }
   return [...out.values()];
 }
@@ -171,6 +179,21 @@ export function planFloorRect(world: World, lotId: number, level: number, a: GP,
   if (issues.length) return empty(issues);
   const fd = floorDiff(world, keys, floorId ?? undefined);
   if (!fd.map.size) return empty([floorId ? "Already that floor." : "No floor there."]);
+  if (!floorId) {
+    // tiles left with no floor at all can't keep furniture on them
+    const bare = new Set<string>();
+    for (let y = y0; y < y1; y++)
+      for (let x = x0; x < x1; x++) {
+        let left = 0;
+        for (let q = 0; q < 4; q++) {
+          const k = floorKey(level, x, y, q as Quarter);
+          if (world.floors.has(k) && !fd.map.has(k)) left++;
+        }
+        if (!left) bare.add(`${x},${y}`);
+      }
+    const on = objectsOnTiles(world, level, bare);
+    if (on.length) return empty([`Move or sell the ${world.catalog.object(on[0].def).name.toLowerCase()} on that floor first.`]);
+  }
   const label = floorId ? `Floor ${fd.map.size / 4} m²` : `Remove floor ${fd.map.size / 4} m²`;
   return { cmd: diffCommand(label, fd.cost, [lot.id], { floors: fd.map }), cost: fd.cost, issues, newWalls: [], newFloors: [...fd.map.keys()] };
 }
@@ -223,6 +246,22 @@ export function planOpening(world: World, lotId: number, hoverKey: string, defId
     if (w.kind !== "full") return empty([`${def.type === "door" ? "Doors" : "Windows"} go in full-height walls.`]);
     if (world.openingBySeg.has(k)) return empty(["There's already a door or window there."]);
   }
+  const hung = objectsOnWalls(world, new Set(run));
+  if (hung.length) return empty([`Take down the ${world.catalog.object(hung[0].def).name.toLowerCase()} first.`]);
+  if (def.type === "door") {
+    const door = new Set<string>();
+    for (const k of run) {
+      const { a: p, b: q } = parseWallKey(k);
+      if (p.y === q.y) door.add(`${Math.min(p.x, q.x)},${p.y}`).add(`${Math.min(p.x, q.x)},${p.y - 1}`);
+      else if (p.x === q.x) door.add(`${p.x},${Math.min(p.y, q.y)}`).add(`${p.x - 1},${Math.min(p.y, q.y)}`);
+    }
+    for (const ob of world.objects.values()) {
+      if (ob.level !== hover.level) continue;
+      const od = world.catalog.object(ob.def);
+      if (od.place === "floor" && objectTiles(ob, od).some((t) => door.has(`${t.x},${t.y}`)))
+        return empty([`The ${od.name.toLowerCase()} would block that door.`]);
+    }
+  }
   const o: Opening = { id: world.newId("o"), def: def.id, level: hover.level, segs: run, flip };
   return { cmd: diffCommand(`Place ${def.name}`, def.price, [lot.id], { addOpenings: [o] }), cost: def.price, issues, newWalls: [], newFloors: [] };
 }
@@ -254,8 +293,18 @@ export function planSellWalls(world: World, lotId: number, level: number, a: GP,
     const id = world.openingBySeg.get(w.key);
     if (id) ops.set(id, world.openings.get(id)!);
   }
-  const refund = walls.reduce((s, w) => s + world.catalog.wallStyle(w.style).price, 0) + [...ops.values()].reduce((s, o) => s + world.catalog.opening(o.def).price, 0);
-  return { cmd: diffCommand(`Remove ${walls.length} m of wall`, -refund, [lot.id], { removeWalls: walls, removeOpenings: [...ops.values()] }), cost: -refund, issues, newWalls: [], newFloors: [] };
+  const hung = objectsOnWalls(world, new Set(walls.map((w) => w.key)));
+  const refund =
+    walls.reduce((s, w) => s + world.catalog.wallStyle(w.style).price, 0) +
+    [...ops.values()].reduce((s, o) => s + world.catalog.opening(o.def).price, 0) +
+    hung.reduce((s, o) => s + world.catalog.object(o.def).price, 0);
+  return {
+    cmd: diffCommand(`Remove ${walls.length} m of wall`, -refund, [lot.id], { removeWalls: walls, removeOpenings: [...ops.values()], removeObjects: hung }),
+    cost: -refund,
+    issues,
+    newWalls: [],
+    newFloors: [],
+  };
 }
 
 export function planBuyLot(world: World, lotId: number): Plan {

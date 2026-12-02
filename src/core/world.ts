@@ -4,13 +4,14 @@ import { generateLots, generateTerrain, type Lot, type Terrain } from "./terrain
 import type { Opening, Wall } from "./walls";
 import type { Roof } from "./roofs";
 import type { Stair } from "./stairs";
+import type { PlacedObject } from "./objects";
 import { LEVEL_HEIGHT } from "./types";
 import type { GP } from "./types";
 
 export const VILLAGE_SIZE = 256;
 export const START_MONEY = 250_000;
 
-export type ChangeKind = "walls" | "floors" | "openings" | "lots" | "money" | "roofs" | "stairs" | "terrain";
+export type ChangeKind = "walls" | "floors" | "openings" | "lots" | "money" | "roofs" | "stairs" | "terrain" | "objects" | "rooms";
 
 /** Height (m) of a level's floor on a lot. Level 0 sits on the foundation; -1 is the basement. */
 export function levelBase(lot: Lot, level: number): number {
@@ -31,7 +32,10 @@ export class World {
   readonly floors = new Map<string, string>();
   readonly roofs = new Map<string, Roof>();
   readonly stairs = new Map<string, Stair>();
-  private nextId = 1;
+  readonly objects = new Map<string, PlacedObject>();
+  /** Player-chosen room types: room id (see rooms.ts) -> room type id. Detected types are used otherwise. */
+  readonly roomTypes = new Map<string, string>();
+  nextId = 1;
   private listeners = new Set<(kinds: Set<ChangeKind>, lots: Set<number>) => void>();
   private pendingKinds = new Set<ChangeKind>();
   private pendingLots = new Set<number>();
@@ -47,6 +51,10 @@ export class World {
 
   newId(prefix: string): string {
     return `${prefix}${this.nextId++}`;
+  }
+  /** The id newId() would return next, without using it up (for previews). */
+  peekId(prefix: string): string {
+    return `${prefix}${this.nextId}`;
   }
 
   lot(id: number): Lot | undefined {

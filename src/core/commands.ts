@@ -3,6 +3,7 @@ import type { Lot } from "./terrain";
 import type { Opening, Wall } from "./walls";
 import type { Roof } from "./roofs";
 import type { Stair } from "./stairs";
+import type { PlacedObject } from "./objects";
 import type { World } from "./world";
 
 export interface Command {
@@ -91,6 +92,10 @@ export interface Diff {
   removeRoofs?: Roof[];
   addStairs?: Stair[];
   removeStairs?: Stair[];
+  addObjects?: PlacedObject[];
+  removeObjects?: PlacedObject[];
+  /** room id -> [before, after] player-chosen room type */
+  roomTypes?: Map<string, [string | undefined, string | undefined]>;
   foundation?: { lotId: number; before: number; after: number };
   /** terrain grid-point index -> [before, after] height; tile index -> [before, after] ground */
   heights?: Map<number, [number, number]>;
@@ -124,6 +129,14 @@ export function diffCommand(label: string, cost: number, lots: number[], d: Diff
       w.touch("terrain");
     }
   };
+  const setRoomTypes = (w: World, which: 0 | 1) => {
+    if (!d.roomTypes) return;
+    for (const [k, v] of d.roomTypes) {
+      if (v[which] === undefined) w.roomTypes.delete(k);
+      else w.roomTypes.set(k, v[which]!);
+    }
+    w.touch("rooms");
+  };
   const setFoundation = (w: World, which: 0 | 1) => {
     if (!d.foundation) return;
     const l = w.lot(d.foundation.lotId);
@@ -138,7 +151,9 @@ export function diffCommand(label: string, cost: number, lots: number[], d: Diff
       for (const x of d.removeWalls ?? []) w.removeWall(x.key);
       for (const r of d.removeRoofs ?? []) w.roofs.delete(r.id);
       for (const st of d.removeStairs ?? []) w.stairs.delete(st.id);
+      for (const o of d.removeObjects ?? []) w.objects.delete(o.id);
       for (const x of d.addWalls ?? []) w.addWall(x);
+      for (const o of d.addObjects ?? []) w.objects.set(o.id, o);
       for (const o of d.addOpenings ?? []) w.addOpening(o);
       for (const r of d.addRoofs ?? []) w.roofs.set(r.id, r);
       for (const st of d.addStairs ?? []) w.stairs.set(st.id, st);
@@ -146,10 +161,14 @@ export function diffCommand(label: string, cost: number, lots: number[], d: Diff
       setFloors(w, 1);
       setTerrain(w, 1);
       setFoundation(w, 1);
+      setRoomTypes(w, 1);
+      if (d.addObjects || d.removeObjects) w.touch("objects");
       w.touch("walls");
       w.touch("openings");
     },
     revert(w) {
+      for (const o of d.addObjects ?? []) w.objects.delete(o.id);
+      for (const o of d.removeObjects ?? []) w.objects.set(o.id, o);
       for (const st of d.addStairs ?? []) w.stairs.delete(st.id);
       for (const r of d.addRoofs ?? []) w.roofs.delete(r.id);
       for (const o of d.addOpenings ?? []) w.removeOpening(o.id);
@@ -162,6 +181,8 @@ export function diffCommand(label: string, cost: number, lots: number[], d: Diff
       setFloors(w, 0);
       setTerrain(w, 0);
       setFoundation(w, 0);
+      setRoomTypes(w, 0);
+      if (d.addObjects || d.removeObjects) w.touch("objects");
       w.touch("walls");
       w.touch("openings");
     },

@@ -1,5 +1,16 @@
 # Changelog
 
+## M3: Buy mode, room types, blueprints, save/load (tag `m3`)
+- **Buy mode:** a catalog of 207 original objects (furniture, kitchen and bar equipment, ski rental gear, spa, bathrooms, lighting, decor, signs, trees and landscaping, columns and beams). Every object is a small recipe of shapes in `data/objects/*.json`, with picture thumbnails and 2-3 colour choices each. Filter by room (lobby, kitchen, bar, rental...) and by function (seating, lighting, decor...).
+- **Placement like The Sims 2:** floor items, wall items (paintings, sconces, ski racks: they turn to face out from the wall you point at), items that sit on tables and counters, ceiling lights, and rugs. R turns things. Furniture can't go through walls, block doorways or stairs, or float without a floor; outdoor items (trees, benches, hot tubs) can stand on the ground.
+- **Move tool:** pick something up, carry it, turn it, recolour it, put it down (free). Things sitting on a table move with it. Delete sells what you're carrying. Sell refunds in full for now.
+- **Columns hold up floors:** timber columns and stone pillars support the floor above, so big open rooms (lobbies, dining halls) can have storeys on top.
+- **Room types:** 13 types (lobby, kitchen, bar, spa, rental shop, retail floor, restroom, locker room, guest room, staff room, dining room, lounge, storage) are detected from what's in each room, with labels floating over the rooms and hints for what's missing. You can also choose a room's type by hand. Types start to matter when businesses arrive in M4.
+- **Blueprints:** 10 furnished starter buildings (log chalet, A-frame cabin, village café, ski rental shop, après bar, ticket office, two-storey staff dorm, three-storey Gasthof hotel, mid-mountain lodge, gondola base station). Click to place, R turns them, the cost is shown first. "Save a building" saves anything you've built as your own blueprint to place again.
+- **Save and load:** the game autosaves as you build and continues where you left off. The Game menu has Save, Load, Export to a file, Import from a file and New game.
+- **Fixed:** the cost tooltip next to the cursor was stuck in the top-left corner.
+- Tests: 48 unit tests (13 new) and 3 browser tests. The new one furnishes a café through the UI, moves and sells things, sets a room type, saves a building as a blueprint and places a turned copy, then checks save → reload, load, and export → import all give back the identical world.
+
 ## M2: Roofs, levels, stairs, decorating and terrain (tag `m2`)
 - **Levels:** basement plus up to 4 storeys (▲/▼ buttons or Page Up/Page Down). Upper floors must sit on walls below, with up to a 2 m overhang, so balconies and decks work. Floor outside the walls upstairs becomes a deck; railings close it off. The level you're editing is shown with everything above it hidden; in the basement the ground is hidden so you can see the dig.
 - **Foundations:** 0.5, 1 or 1.5 m stone plinth under the whole ground floor (lifts everything on the lot).

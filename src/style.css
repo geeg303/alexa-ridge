@@ -13,7 +13,7 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #bcd6ee; }
 #view { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; outline: none; }
-#ui { position: fixed; inset: 0; pointer-events: none; }
+#ui { position: fixed; inset: 0; pointer-events: none; z-index: 2; }
 .ui > * { pointer-events: auto; }
 button { font: inherit; cursor: pointer; border: 1px solid #d8cbb6; background: var(--cream); color: var(--ink); border-radius: 8px; padding: 5px 10px; }
 button:hover:not(:disabled) { background: #fff; border-color: var(--gold); }
@@ -73,3 +73,41 @@ div.card:hover { background: #fff; border-color: var(--gold); }
 .hintrow .seg button { padding: 3px 8px; }
 .tabs { flex-wrap: wrap; }
 .tabs button { padding: 4px 8px; }
+
+/* M3: panels, buy catalog, blueprints, room types, game menu */
+.panels { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid #e3d6bf; }
+.panels button { padding: 5px 12px; font-weight: 600; }
+.panels button.on { background: var(--wood); color: var(--cream); border-color: var(--wood-d); }
+.filters label { font-size: 13px; }
+.seg.chips { flex-wrap: wrap; }
+.seg.chips button { padding: 3px 7px; font-size: 12px; }
+.objcards .card.obj { width: 104px; min-width: 104px; text-align: center; position: relative; }
+.objcards .card.obj img { display: block; margin: 0 auto 2px; width: 64px; height: 64px; }
+.objcards .card.obj .t { font-size: 12px; }
+.objcards .card.obj .dots { justify-content: center; }
+.hintrow .dots { display: inline-flex; gap: 4px; }
+.hintrow .dot { width: 16px; height: 16px; border-radius: 50%; border: 3px solid #999; cursor: pointer; box-sizing: border-box; display: inline-block; }
+.hintrow .dot.on { outline: 2px solid var(--wood-d); outline-offset: 1px; }
+.bpcards .card.bp { width: 170px; min-width: 170px; position: relative; }
+.card .mini { position: absolute; top: 4px; right: 4px; padding: 0 5px; font-size: 11px; }
+.rooms { display: flex; flex-direction: column; gap: 4px; max-height: 150px; overflow-y: auto; }
+.roomrow { display: grid; grid-template-columns: 70px 120px 210px 1fr; gap: 8px; align-items: center; padding: 3px 8px; border-radius: 8px; background: #f3ebdc; border-left: 4px solid #c9bba3; font-size: 13px; }
+.roomrow.ok { border-left-color: var(--green); }
+.roomrow.warn { border-left-color: var(--gold); }
+.roomrow .hint { color: var(--muted); font-size: 12px; }
+.room-labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 1; }
+.room-label { position: absolute; left: 0; top: 0; padding: 2px 8px; border-radius: 999px; font: 600 12px system-ui, sans-serif; white-space: nowrap;
+  background: rgba(42,36,32,.78); color: var(--cream); border: 2px solid #c9bba3; }
+.room-label.ok { border-color: #7fd69a; }
+.room-label.warn { border-color: var(--gold); }
+.room-label.none { opacity: .7; }
+.menu { position: relative; }
+.menu .dropdown { position: absolute; right: 0; top: 34px; z-index: 20; display: flex; flex-direction: column; gap: 4px; min-width: 260px; padding: 8px;
+  background: var(--cream); color: var(--ink); border: 2px solid var(--wood); border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+.menu .dropdown button { text-align: left; display: flex; flex-direction: column; }
+.menu .dropdown small { font-size: 11px; color: var(--muted); font-weight: 400; }
+.small { font-size: 11px; }
+.modal { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(42,36,32,.35); z-index: 30; }
+.modal form { display: flex; flex-direction: column; gap: 8px; min-width: 300px; padding: 16px; background: var(--cream); border: 2px solid var(--wood); border-radius: 14px; }
+.modal input { font-size: 15px; padding: 6px 8px; border-radius: 8px; border: 1px solid #c9bba3; }
+.modal .row { display: flex; gap: 8px; justify-content: flex-end; }

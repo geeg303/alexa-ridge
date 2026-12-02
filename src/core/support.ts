@@ -8,13 +8,25 @@ export const CANTILEVER = 2; // tiles an upper floor may extend past the walls b
 
 const inLot = (l: Lot, x: number, y: number) => x >= l.x && x <= l.x + l.w && y >= l.y && y <= l.y + l.h;
 
-/** Grid points on (level) that carry a full or half wall, as "x,y". */
+/** Is this object a load-bearing column (structure, floor-standing, at least 2.5 m tall)? */
+export function isColumn(world: World, defId: string): boolean {
+  const d = world.catalog.object(defId);
+  return d.func === "structure" && d.place === "floor" && d.h >= 2.5;
+}
+
+/** Grid points on (level) that hold up the floor above: ends of full/half walls, and the corners of columns, as "x,y". */
 export function wallPoints(world: World, lot: Lot, level: number): Set<string> {
   const pts = new Set<string>();
   for (const w of world.walls.values()) {
     if (w.level !== level || w.kind === "fence" || !inLot(lot, w.a.x, w.a.y) || !inLot(lot, w.b.x, w.b.y)) continue;
     pts.add(`${w.a.x},${w.a.y}`);
     pts.add(`${w.b.x},${w.b.y}`);
+  }
+  for (const o of world.objects.values()) {
+    if (o.level !== level || !inLot(lot, o.x, o.y) || !isColumn(world, o.def)) continue;
+    const d = world.catalog.object(o.def);
+    const [W, D] = o.rot % 2 ? [d.size[1], d.size[0]] : d.size;
+    for (let j = 0; j <= D; j++) for (let i = 0; i <= W; i++) pts.add(`${o.x + i},${o.y + j}`);
   }
   return pts;
 }
