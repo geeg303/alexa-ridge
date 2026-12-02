@@ -1,0 +1,389 @@
+// Guest rendering: hundreds of little low-poly people drawn from the shared sim state with a handful of InstancedMeshes
+// (one body mesh per pose, heads, helmets, skis). Geometry is built once; every frame `update` only rewrites instance
+// matrices/colours and sets `count`, so the cost is a few draw calls whatever the crowd size.
+//
+// Conventions: 1 unit = 1 m. Local +Z is the guest's forward, so a heading h faces world direction (sin h, 0, cos h)
+// (see headingOf). Standing/walking/skiing poses have the feet at the origin; sitting/riding poses have the seat
+// (hips) at the origin, so for those the position resolver should return the seat height.
+import * as THREE from "three";
+import type { Guest } from "../core/sim/types";
+import type { World } from "../core/world";
+import { MeshBuilder, v3, type V3 } from "./meshBuilder";
+
+export type GuestPose = "stand" | "walk" | "ski" | "sit" | "ride";
+export interface GuestPos {
+  x: number;
+  y: number;
+  z: number;
+  /** radians; the guest faces (sin heading, 0, cos heading) */
+  heading: number;
+}
+
+/** Most guests drawn at once (extra guests are skipped). */
+export const MAX_GUESTS = 1000;
+
+/** Heading (radians) for a movement direction, matching the renderer's convention. */
+export function headingOf(dx: number, dz: number): number {
+  return Math.atan2(dx, dz);
+}
+
+/** Small deterministic integer hash (so colours stay put for a guest across frames and reloads). */
+export function guestHash(id: number): number {
+  let h = (id | 0) * 0x9e3779b1;
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x85ebca77);
+  h ^= h >>> 13;
+  return h >>> 0;
+}
+
+const SKIN = ["#f3d2b6", "#e8b894", "#d39a72", "#b57a52", "#8d5a3b", "#64402a"];
+const HELMET = ["#d8dde3", "#2b2d33", "#c0392b", "#2f6fb5", "#e3b23c", "#3e8e5a", "#e06c9f"];
+const SKIS = ["#c0392b", "#1f1f24", "#2f6fb5", "#e8e8e8", "#e3b23c", "#16a085"];
+
+/** Skin tone hex for a guest id (deterministic). */
+export function skinOf(id: number): string {
+  return SKIN[guestHash(id) % SKIN.length];
+}
+/** Helmet colour hex for a guest id (deterministic, independent of the skin tone). */
+export function helmetOf(id: number): string {
+  return HELMET[(guestHash(id) >>> 8) % HELMET.length];
+}
+
+/** Which body mesh a pose uses. */
+export function bodyKind(p: GuestPose): 0 | 1 | 2 {
+  return p === "ski" ? 1 : p === "sit" || p === "ride" ? 2 : 0;
+}
+
+// ---- geometry ----------------------------------------------------------------------------------------------------
+
+/**
+ * A limb: a box from point a to point b (centre line in the y-z plane) with width wx along x and depth wd.
+ * Four sides (8 triangles) plus optional caps at a / b (2 each).
+ */
+function limb(mb: MeshBuilder, a: V3, b: V3, wx: number, wd: number, c: THREE.Color, capA = false, capB = false): void {
+  const along = v3.norm(v3.sub(b, a));
+  const X: V3 = [1, 0, 0];
+  const D = v3.norm(v3.cross(X, along)); // depth axis, perpendicular to the limb in the y-z plane
+  const hx = wx / 2,
+    hd = wd / 2;
+  const corner = (p: V3, sx: number, sd: number): V3 => v3.add(p, v3.add(v3.mul(X, sx * hx), v3.mul(D, sd * hd)));
+  const ring = (p: V3): V3[] => [corner(p, -1, -1), corner(p, 1, -1), corner(p, 1, 1), corner(p, -1, 1)];
+  const ra = ring(a),
+    rb = ring(b);
+  const mid = v3.mul(v3.add(a, b), 0.5);
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    const fm = v3.mul(v3.add(v3.add(ra[i], ra[j]), v3.add(rb[i], rb[j])), 0.25);
+    mb.quad(ra[i], ra[j], rb[j], rb[i], c, v3.sub(fm, mid));
+  }
+  if (capA) mb.quad(ra[0], ra[1], ra[2], ra[3], c, v3.mul(along, -1));
+  if (capB) mb.quad(rb[0], rb[1], rb[2], rb[3], c, along);
+}
+
+const JACKET = new THREE.Color(1, 1, 1); // multiplied by the per-instance jacket colour
+const PANTS = new THREE.Color(0.2, 0.2, 0.22); // dark (tinted slightly by the jacket colour)
+const LEG_X = 0.1,
+  ARM_X = 0.27;
+
+/** Upright body (stand / walk): feet at the origin, shoulders at 1.45 m. 42 triangles. */
+function uprightBody(): THREE.BufferGeometry {
+  const mb = new MeshBuilder();
+  for (const s of [-1, 1]) {
+    limb(mb, [s * LEG_X, 0, 0], [s * LEG_X, 0.86, 0], 0.15, 0.17, PANTS);
+    limb(mb, [s * ARM_X, 1.42, 0], [s * (ARM_X + 0.02), 0.86, 0.02], 0.1, 0.11, JACKET);
+  }
+  limb(mb, [0, 0.82, 0], [0, 1.46, 0], 0.44, 0.25, JACKET, false, true);
+  return mb.geometry();
+}
+
+/** Skiing body: knees bent, hips back, torso leaning forward, hands forward. 42 triangles. */
+function skiBody(): THREE.BufferGeometry {
+  const mb = new MeshBuilder();
+  for (const s of [-1, 1]) {
+    limb(mb, [s * LEG_X, 0.02, 0.08], [s * LEG_X, 0.74, -0.12], 0.15, 0.17, PANTS);
+    limb(mb, [s * ARM_X, 1.22, 0.06], [s * (ARM_X + 0.03), 0.84, 0.42], 0.1, 0.11, JACKET);
+  }
+  limb(mb, [0, 0.7, -0.14], [0, 1.27, 0.08], 0.44, 0.25, JACKET, false, true);
+  return mb.geometry();
+}
+
+/** Sitting body (chairlift, bench): seat (hips) at the origin, thighs forward, shins hanging. 58 triangles. */
+function sitBody(): THREE.BufferGeometry {
+  const mb = new MeshBuilder();
+  for (const s of [-1, 1]) {
+    limb(mb, [s * LEG_X, 0.08, -0.08], [s * LEG_X, 0.08, 0.46], 0.15, 0.16, PANTS);
+    limb(mb, [s * LEG_X, 0.12, 0.44], [s * LEG_X, -0.42, 0.5], 0.14, 0.15, PANTS);
+    limb(mb, [s * ARM_X, 0.6, -0.04], [s * (ARM_X - 0.03), 0.16, 0.22], 0.1, 0.11, JACKET);
+  }
+  limb(mb, [0, 0.0, -0.12], [0, 0.64, -0.06], 0.44, 0.25, JACKET, false, true);
+  return mb.geometry();
+}
+
+/** Head offset (centre of the head) from the body origin for each body kind. */
+const HEAD_AT: V3[] = [
+  [0, 1.6, 0.0],
+  [0, 1.4, 0.15],
+  [0, 0.79, -0.06],
+];
+const HEAD = 0.24; // head cube size
+
+/** Head centred on the origin: skin-coloured sides (instance colour) and darker hair on top. 10 triangles. */
+function headGeometry(): THREE.BufferGeometry {
+  const mb = new MeshBuilder();
+  const h = HEAD / 2;
+  limb(mb, [0, -h, 0], [0, h * 0.6, 0], HEAD * 0.9, HEAD, JACKET);
+  // the hair band on top (also the cap face): 4 sides + top would add triangles, so just the cap in hair colour
+  const hair = new THREE.Color(0.3, 0.24, 0.2);
+  const t: V3[] = [
+    [-HEAD * 0.45, h * 0.6, -h],
+    [HEAD * 0.45, h * 0.6, -h],
+    [HEAD * 0.45, h * 0.6, h],
+    [-HEAD * 0.45, h * 0.6, h],
+  ];
+  mb.quad(t[0], t[1], t[2], t[3], hair, [0, 1, 0]);
+  return mb.geometry();
+}
+
+/** Helmet/beanie shell over the top of the head (same origin as the head). 10 triangles. */
+function helmetGeometry(): THREE.BufferGeometry {
+  const mb = new MeshBuilder();
+  const h = HEAD / 2;
+  limb(mb, [0, 0.0, -0.01], [0, h + 0.05, -0.01], HEAD * 0.9 + 0.05, HEAD + 0.05, JACKET, false, true);
+  return mb.geometry();
+}
+
+/** A pair of skis under the feet, 1.6 m long (flat quads, 4 triangles). */
+function skisGeometry(): THREE.BufferGeometry {
+  const mb = new MeshBuilder();
+  for (const s of [-1, 1]) {
+    const x0 = s * LEG_X - 0.045,
+      x1 = s * LEG_X + 0.045;
+    mb.quad([x0, 0.03, -0.7], [x1, 0.03, -0.7], [x1, 0.03, 0.9], [x0, 0.03, 0.9], JACKET, [0, 1, 0]);
+  }
+  return mb.geometry();
+}
+
+/** Triangles per guest for each pose (body + head [+ helmet + skis]). */
+export function trianglesPerGuest(p: GuestPose): number {
+  const tris = (g: THREE.BufferGeometry) => g.getAttribute("position").count / 3;
+  const k = bodyKind(p);
+  const body = [uprightBody, skiBody, sitBody][k]();
+  let n = tris(body) + tris(headGeometry());
+  if (p === "ski" || p === "ride") n += tris(helmetGeometry()) + tris(skisGeometry());
+  return n;
+}
+
+// ---- the view ----------------------------------------------------------------------------------------------------
+
+export class GuestsView {
+  readonly group = new THREE.Group();
+  private bodies: THREE.InstancedMesh[];
+  private heads: THREE.InstancedMesh;
+  private helmets: THREE.InstancedMesh;
+  private skis: THREE.InstancedMesh;
+  private marker: THREE.Group;
+  private mat: THREE.MeshLambertMaterial;
+  /** guest id per instance, for each mesh (filled by update) */
+  private ids = new Map<THREE.InstancedMesh, Int32Array>();
+  /** chest positions of the drawn guests (x, y, z per entry) for forgiving picks */
+  private chest = new Float32Array(MAX_GUESTS * 3);
+  private chestIds = new Int32Array(MAX_GUESTS);
+  private chestN = 0;
+  private jackets = new Map<string, THREE.Color>();
+  private selected: number | null = null;
+
+  constructor(parent: THREE.Object3D, world: Pick<World, "catalog">) {
+    this.group.name = "guests";
+    for (const a of world.catalog.guests.archetypes) this.jackets.set(a.id, new THREE.Color(a.jacket));
+    this.mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const make = (geo: THREE.BufferGeometry, name: string) => {
+      const m = new THREE.InstancedMesh(geo, this.mat, MAX_GUESTS);
+      m.name = name;
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      m.setColorAt(0, JACKET); // allocates instanceColor for all instances
+      m.instanceColor!.setUsage(THREE.DynamicDrawUsage);
+      m.count = 0;
+      m.frustumCulled = false; // instances move every frame; bounds are only computed for picking
+      this.ids.set(m, new Int32Array(MAX_GUESTS));
+      this.group.add(m);
+      return m;
+    };
+    this.bodies = [make(uprightBody(), "guest-bodies"), make(skiBody(), "guest-skiers"), make(sitBody(), "guest-sitters")];
+    this.heads = make(headGeometry(), "guest-heads");
+    this.helmets = make(helmetGeometry(), "guest-helmets");
+    this.skis = make(skisGeometry(), "guest-skis");
+    this.marker = this.buildMarker();
+    this.group.add(this.marker);
+    parent.add(this.group);
+  }
+
+  /** Selection marker: a flat ring at the feet and a small downward cone floating above the head. */
+  private buildMarker(): THREE.Group {
+    const g = new THREE.Group();
+    g.name = "guest-marker";
+    const m = new THREE.MeshBasicMaterial({ color: "#ffd23f", depthTest: false, transparent: true, opacity: 0.95 });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.55, 20), m);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.05;
+    ring.renderOrder = 10;
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.32, 6), m);
+    cone.rotation.x = Math.PI; // point down
+    cone.name = "cone";
+    cone.renderOrder = 10;
+    g.add(ring, cone);
+    g.visible = false;
+    return g;
+  }
+
+  /**
+   * Place every visible guest. `posOf` returns null for hidden guests (asleep, gone, inside a building on a hidden
+   * level...). For "sit"/"ride" the returned y is the seat height, otherwise the ground under the feet.
+   */
+  update(guests: readonly Guest[], posOf: (g: Guest) => GuestPos | null, pose: (g: Guest) => GuestPose, timeSec: number): void {
+    const cnt = [0, 0, 0];
+    let nh = 0,
+      nhel = 0,
+      nski = 0;
+    this.chestN = 0;
+    const m = new THREE.Matrix4(),
+      q = new THREE.Quaternion(),
+      p = new THREE.Vector3(),
+      one = new THREE.Vector3(1, 1, 1),
+      off = new THREE.Vector3(),
+      up = new THREE.Vector3(0, 1, 0),
+      c = new THREE.Color();
+    const bodyIds = this.bodies.map((b) => this.ids.get(b)!);
+    const headIds = this.ids.get(this.heads)!,
+      helIds = this.ids.get(this.helmets)!,
+      skiIds = this.ids.get(this.skis)!;
+    let markerOn = false;
+    for (const g of guests) {
+      if (this.chestN >= MAX_GUESTS) break;
+      if (g.act.k === "sleep" || g.act.k === "gone") continue;
+      const at = posOf(g);
+      if (!at) continue;
+      const ps = pose(g);
+      const k = bodyKind(ps);
+      const hsh = guestHash(g.id);
+      // walking bob and a slight side-to-side sway; skiers rock gently
+      let bob = 0,
+        sway = 0;
+      if (ps === "walk") {
+        const ph = timeSec * 11 + (hsh % 628) / 100;
+        bob = Math.abs(Math.sin(ph)) * 0.05;
+        sway = Math.sin(ph) * 0.05;
+      } else if (ps === "ski") sway = Math.sin(timeSec * 2.2 + (hsh % 628) / 100) * 0.12;
+      q.setFromAxisAngle(up, at.heading);
+      if (sway) q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), sway));
+      p.set(at.x, at.y + bob, at.z);
+      m.compose(p, q, one);
+      // body with the archetype jacket colour
+      const bm = this.bodies[k];
+      const i = cnt[k]++;
+      bm.setMatrixAt(i, m);
+      bm.setColorAt(i, this.jackets.get(g.arch) ?? JACKET);
+      bodyIds[k][i] = g.id;
+      // head
+      off.set(HEAD_AT[k][0], HEAD_AT[k][1], HEAD_AT[k][2]).applyQuaternion(q);
+      p.set(at.x + off.x, at.y + bob + off.y, at.z + off.z);
+      m.compose(p, q, one);
+      this.heads.setMatrixAt(nh, m);
+      this.heads.setColorAt(nh, c.set(SKIN[hsh % SKIN.length]));
+      headIds[nh++] = g.id;
+      // skiers and riders (who carry skis) wear helmets and have skis on
+      if (ps === "ski" || ps === "ride") {
+        this.helmets.setMatrixAt(nhel, m);
+        this.helmets.setColorAt(nhel, c.set(HELMET[(hsh >>> 8) % HELMET.length]));
+        helIds[nhel++] = g.id;
+        // feet: on the ground for skiers, at the end of the hanging shins for riders
+        if (ps === "ski") p.set(at.x, at.y, at.z);
+        else {
+          off.set(0, -0.46, 0.4).applyQuaternion(q);
+          p.set(at.x + off.x, at.y + off.y, at.z + off.z);
+        }
+        m.compose(p, q, one);
+        this.skis.setMatrixAt(nski, m);
+        this.skis.setColorAt(nski, c.set(SKIS[(hsh >>> 16) % SKIS.length]));
+        skiIds[nski++] = g.id;
+      }
+      // chest point for picking
+      const ci = this.chestN++;
+      const chestY = k === 2 ? 0.35 : k === 1 ? 1.0 : 1.15;
+      this.chest[ci * 3] = at.x;
+      this.chest[ci * 3 + 1] = at.y + chestY;
+      this.chest[ci * 3 + 2] = at.z;
+      this.chestIds[ci] = g.id;
+      if (g.id === this.selected) {
+        markerOn = true;
+        const ground = k === 2 ? at.y - 0.5 : at.y;
+        this.marker.position.set(at.x, ground, at.z);
+        const cone = this.marker.getObjectByName("cone")!;
+        cone.position.y = (k === 2 ? 1.3 : 2.15) + Math.sin(timeSec * 3) * 0.08;
+        // ring only on the ground (a ring under a chairlift rider would float in the air)
+        this.marker.children[0].visible = ps !== "ride";
+      }
+    }
+    const finish = (mesh: THREE.InstancedMesh, n: number) => {
+      mesh.count = n;
+      mesh.visible = n > 0;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.boundingSphere = null; // stale; recomputed lazily by pick()
+    };
+    this.bodies.forEach((b, k) => finish(b, cnt[k]));
+    finish(this.heads, nh);
+    finish(this.helmets, nhel);
+    finish(this.skis, nski);
+    this.marker.visible = markerOn;
+  }
+
+  /**
+   * Guest id under the ray (exact hit on a body/head first, else the nearest guest within a forgiving radius of the
+   * ray so tiny far-away people are still clickable), or null.
+   */
+  pick(raycaster: THREE.Raycaster): number | null {
+    const meshes = [...this.bodies, this.heads, this.helmets].filter((mm) => mm.count > 0);
+    for (const mm of meshes) mm.computeBoundingSphere();
+    const hit = raycaster.intersectObjects(meshes, false)[0];
+    if (hit && hit.instanceId !== undefined) {
+      const ids = this.ids.get(hit.object as THREE.InstancedMesh);
+      if (ids) return ids[hit.instanceId];
+    }
+    const ray = raycaster.ray;
+    const v = new THREE.Vector3();
+    let best: number | null = null,
+      bestT = Infinity;
+    for (let i = 0; i < this.chestN; i++) {
+      v.set(this.chest[i * 3], this.chest[i * 3 + 1], this.chest[i * 3 + 2]);
+      const t = v.sub(ray.origin).dot(ray.direction);
+      if (t <= 0 || t >= bestT) continue;
+      v.set(this.chest[i * 3], this.chest[i * 3 + 1], this.chest[i * 3 + 2]);
+      const tol = Math.max(0.6, t * 0.012); // ~0.7 degrees of view, at least 0.6 m
+      if (ray.distanceSqToPoint(v) <= tol * tol) {
+        best = this.chestIds[i];
+        bestT = t;
+      }
+    }
+    return best;
+  }
+
+  /** Show the selection marker over a guest (applied on the next update), or hide it with null. */
+  highlight(id: number | null): void {
+    this.selected = id;
+    if (id === null) this.marker.visible = false;
+  }
+
+  dispose(): void {
+    this.group.removeFromParent();
+    for (const mm of [...this.bodies, this.heads, this.helmets, this.skis]) {
+      mm.geometry.dispose();
+      mm.dispose();
+    }
+    this.mat.dispose();
+    this.marker.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.geometry) mesh.geometry.dispose();
+    });
+    ((this.marker.children[0] as THREE.Mesh).material as THREE.Material).dispose();
+  }
+}

@@ -7,6 +7,7 @@ import { levelName, money } from "../game/engine";
 import { BuyPanel, BlueprintPanel, RoomsPanel, GameMenu, NameBox, PANELS } from "./panels";
 import { BusinessPanel, VillageBar } from "./business";
 import { MountainBar } from "./mountain";
+import { GuestInspector, ResortPanel, SimClock } from "./resort";
 
 function useGame(game: Game): UIState {
   const [s, setS] = useState(game.state);
@@ -78,8 +79,17 @@ export function App({ game }: { game: Game }) {
         ) : null}
         <GameMenu game={game} s={s} />
       </header>
+      <div class="simbar">
+        <SimClock state={game.sim.state} open={w.catalog.economy.day.open} tickSeconds={w.catalog.economy.tickSeconds} onSpeed={(sp) => game.setSpeed(sp)} />
+        <button class={s.resortOpen ? "on" : ""} title="Your resort: money, guests and businesses" onClick={() => game.toggleResort()} data-testid="resort-toggle">
+          📊 Resort
+        </button>
+      </div>
 
-      {s.mode === "village" && (
+      {s.guest !== null && game.sim.guest(s.guest) && (
+        <GuestInspector guest={game.sim.guest(s.guest)!} names={game.simNames()} onClose={() => game.selectGuest(null)} />
+      )}
+      {s.mode === "village" && s.guest === null && (
         <aside class="lotpanel">
           {lot ? (
             <>
@@ -115,9 +125,23 @@ export function App({ game }: { game: Game }) {
         </aside>
       )}
 
-      {s.mode === "lot" && lot?.owned && <BuildPanel game={game} s={s} />}
-      {s.mode === "village" && <VillageBar game={game} s={s} />}
-      {s.mode === "mountain" && <MountainBar game={game} s={s} />}
+      {s.resortOpen ? (
+        <ResortPanel
+          state={game.sim.state}
+          places={game.sim.places()}
+          money={s.money}
+          names={game.simNames()}
+          open={w.catalog.economy.day.open}
+          tickSeconds={w.catalog.economy.tickSeconds}
+          onSelectGuest={(id) => game.selectGuest(id)}
+        />
+      ) : (
+        <>
+          {s.mode === "lot" && lot?.owned && <BuildPanel game={game} s={s} />}
+          {s.mode === "village" && <VillageBar game={game} s={s} />}
+          {s.mode === "mountain" && <MountainBar game={game} s={s} />}
+        </>
+      )}
 
       {s.preview && (
         <div class={"preview" + (s.preview.bad ? " bad" : "")} style={{ left: `${s.preview.x + 16}px`, top: `${s.preview.y + 14}px` }} data-testid="preview">

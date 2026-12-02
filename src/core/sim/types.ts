@@ -61,6 +61,11 @@ export interface Guest {
   x: number;
   z: number;
   level: number | null;
+  /** position at the start of this tick (the renderer interpolates between px,pz and x,z) */
+  px?: number;
+  pz?: number;
+  /** minute of the day a day visitor heads home */
+  leaveAt?: number;
   runs: number;
   thoughts: Thought[]; // newest last, at most 6
   /** things this guest won't try again today (place ids / lift ids they found useless) */
@@ -84,6 +89,8 @@ export interface DayLedger {
   satSum: number; // sum of departing guests' satisfaction (avg = satSum / departed)
   peak: number; // most guests at once
   rides: number;
+  rooms?: number; // lodging rooms occupied that night
+  rating?: number; // resort rating at the end of the day
   complaints: Record<string, number>;
   praise: Record<string, number>;
 }

@@ -36,7 +36,11 @@ import { MX0, MX1, MZ0 } from "../core/mountain";
 import { planSellTrail, planTrail, planTrailSettings, trailAt, type P2, type TrailChange, type TrailStats } from "../core/trails";
 import { liftAt, liftStats, planLift, planRenameLift, planSellLift, type LiftStats } from "../core/lifts";
 import { skiNetwork, type SkiNetwork } from "../core/skiNetwork";
-import { buildLift, buildMountainForest, buildMountainMesh, buildTrail } from "../render/mountain";
+import { buildLift, buildMountainForest, buildMountainMesh, buildTrail, type CarrierLines } from "../render/mountain";
+import { newSim, Sim, TICKS_PER_SECOND } from "../core/sim/sim";
+import type { Guest, SimState } from "../core/sim/types";
+import { liftPoint } from "../core/sim/skiNav";
+import { GuestsView, headingOf, type GuestPos, type GuestPose } from "../render/guests";
 
 export type Mode = "village" | "lot" | "mountain";
 export type ToolId =
@@ -126,6 +130,11 @@ export interface UIState {
   trailRows: TrailRow[];
   liftRows: LiftRow[];
   skiIssues: SkiNetwork["issues"];
+  /** M6: the resort simulation UI */
+  guest: number | null; // selected guest (inspector)
+  resortOpen: boolean;
+  speed: SimState["speed"];
+  simV: number; // bumps when the sim advanced (UI refresh)
 }
 
 const DEFAULT_ITEM: Record<ToolId, string | null> = {
@@ -195,6 +204,13 @@ export class Game {
   private skiStroke: P2[] | null = null;
   private skiLabels: { el: HTMLDivElement; x: number; y: number; z: number }[] = [];
   state: UIState;
+  readonly sim: Sim;
+  private guestsView: GuestsView;
+  private headings = new Map<number, number>();
+  private simUi = 0;
+  private carrierMeshes: { mesh: THREE.Mesh; dir: [number, number, number]; spacing: number; sign: number; speed: number }[] = [];
+  private carrierTravel = 0; // game seconds the lifts have run
+  private simDay = 0;
 
   constructor(readonly canvas: HTMLCanvasElement, world?: World) {
     this.world = world ?? new World();
@@ -260,8 +276,17 @@ export class Game {
       trailRows: [],
       liftRows: [],
       skiIssues: [],
+      guest: null,
+      resortOpen: false,
+      speed: 0,
+      simV: 0,
     };
     this.setupScene();
+    this.world.sim ??= newSim(this.world);
+    this.world.sim.speed = 0; // always open paused
+    this.sim = new Sim(this.world, this.world.sim);
+    this.simDay = this.sim.state.day;
+    this.guestsView = new GuestsView(this.scene, this.world);
     this.world.onChange((kinds, lots) => {
       if (kinds.has("terrain")) updateTerrainMesh(this.terrainMesh, this.world);
       if (kinds.has("paths") || kinds.has("terrain")) this.rebuildPaths();
@@ -282,6 +307,101 @@ export class Game {
     this.renderer.setAnimationLoop(() => this.frame());
     this.refreshBusinesses();
     this.refreshSki();
+  }
+
+  // ------------------------------------------------------------------ simulation (M6)
+  setSpeed(speed: SimState["speed"]): void {
+    this.sim.state.speed = speed;
+    this.set({ speed });
+  }
+  selectGuest(id: number | null): void {
+    this.guestsView.highlight(id);
+    this.set({ guest: id });
+  }
+  toggleResort(open = !this.state.resortOpen): void {
+    this.set({ resortOpen: open });
+  }
+  /** Readable names for lifts, trails and businesses (guest activity text). */
+  simNames() {
+    const places = this.sim.places();
+    return {
+      lift: (id: string) => this.world.lifts.get(id)?.name ?? "a lift",
+      trail: (id: string) => this.world.trails.get(id)?.name ?? "a run",
+      place: (id: string) => places.find((p) => p.id === id)?.name ?? "a business",
+    };
+  }
+  private tickSim(dt: number): void {
+    const n = this.sim.advance(dt);
+    this.drawGuests();
+    // chairs move with the clock (riders travel at the same speed); stopped when paused or the lifts are closed
+    const min = this.sim.minute(),
+      day = this.world.catalog.economy.day;
+    if (n && min >= day.liftsOpen && min < day.liftsClose) this.carrierTravel += dt * TICKS_PER_SECOND[this.sim.state.speed] * this.world.catalog.economy.tickSeconds;
+    for (const c of this.carrierMeshes) {
+      const off = ((this.carrierTravel * c.speed) % c.spacing) * c.sign;
+      c.mesh.position.set(c.dir[0] * off, c.dir[1] * off, c.dir[2] * off);
+    }
+    if (!n) return;
+    this.simUi += dt;
+    if (this.sim.state.day !== this.simDay) {
+      this.simDay = this.sim.state.day;
+      this.autosave();
+    }
+    if (this.simUi >= 0.25) {
+      this.simUi = 0;
+      const sel = this.state.guest !== null && !this.sim.guest(this.state.guest) ? { guest: null } : {};
+      this.set({ money: this.world.money, simV: this.state.simV + 1, ...sel });
+    }
+  }
+  private guestPose(g: Guest): GuestPose {
+    switch (g.act.k) {
+      case "ski":
+      case "slide":
+        return "ski";
+      case "ride":
+        return "ride";
+      case "walk":
+      case "mwalk":
+        return "walk";
+      default:
+        return "stand";
+    }
+  }
+  private guestPos(g: Guest, f: number): GuestPos | null {
+    const a = g.act;
+    if (a.k === "gone" || a.k === "sleep") return null;
+    const ski = this.sim.ski();
+    if (a.k === "use" && this.sim.caches().byId.get(a.place)?.biz.building) return null; // inside
+    let x = (g.px ?? g.x) + (g.x - (g.px ?? g.x)) * f,
+      z = (g.pz ?? g.z) + (g.z - (g.pz ?? g.z)) * f;
+    let y: number;
+    if (a.k === "ride" && ski.lifts.has(a.lift)) {
+      const lift = ski.lifts.get(a.lift)!;
+      const p = liftPoint(ski, a.lift, Math.min(1, a.t + (f * this.world.catalog.economy.tickSeconds) / Math.max(10, lift.rideTime)));
+      (x = p.x), (z = p.z), (y = p.y);
+      this.headings.set(g.id, p.heading);
+      return { x, y, z, heading: p.heading };
+    }
+    if (g.level === null) y = this.world.heightAt(x, z);
+    else {
+      const lot = this.world.lotAtTile(Math.floor(x), Math.floor(z));
+      const inside = lot && (g.level !== 0 || this.world.floors.has(floorKey(0, Math.floor(x), Math.floor(z), 0)));
+      if (inside && this.state.mode !== "lot") return null; // under a roof: hidden from outside
+      if (inside && lot && (this.state.lotId !== lot.id || g.level > this.state.level)) return null;
+      y = inside && lot ? levelBase(lot, g.level) : this.world.terrain.heightAt(Math.max(0, Math.min(255, x)), Math.max(0, Math.min(255, z)));
+    }
+    const dx = g.x - (g.px ?? g.x),
+      dz = g.z - (g.pz ?? g.z);
+    let h = this.headings.get(g.id) ?? 0;
+    if (Math.abs(dx) + Math.abs(dz) > 1e-3) {
+      h = headingOf(dx, dz);
+      this.headings.set(g.id, h);
+    }
+    return { x, y, z, heading: h };
+  }
+  private drawGuests(): void {
+    const f = this.sim.frac;
+    this.guestsView.update(this.sim.state.guests, (g) => this.guestPos(g, f), (g) => this.guestPose(g), performance.now() / 1000);
   }
 
   // ------------------------------------------------------------------ store
@@ -688,7 +808,22 @@ export class Game {
     }
     const mb = new MeshBuilder();
     for (const t of this.world.trails.values()) buildTrail(mb, this.world, t);
-    for (const l of this.world.lifts.values()) buildLift(mb, this.world, l);
+    for (const m of this.carrierMeshes) (this.scene.remove(m.mesh), m.mesh.geometry.dispose());
+    this.carrierMeshes = [];
+    for (const l of this.world.lifts.values()) {
+      const mv: CarrierLines = { up: new MeshBuilder(), down: new MeshBuilder(), spacing: 10, dir: [0, 0, 0], slope: 1 };
+      buildLift(mb, this.world, l, { movers: mv });
+      const ride = liftStats(this.world, this.world.catalog.lift(l.def), l.base, l.top, l.towers).rideTime;
+      const speed = (Math.hypot(l.top.x - l.base.x, l.top.z - l.base.z) / Math.max(10, ride)) * 1; // horizontal m per game second
+      for (const [b, sign] of [[mv.up, 1], [mv.down, -1]] as const) {
+        if (b.empty) continue;
+        const mesh = new THREE.Mesh(b.geometry(), this.lotMat);
+        mesh.castShadow = true;
+        mesh.name = "carriers";
+        this.scene.add(mesh);
+        this.carrierMeshes.push({ mesh, dir: mv.dir, spacing: mv.spacing, sign, speed });
+      }
+    }
     if (!mb.empty) {
       this.skiMesh = new THREE.Mesh(mb.geometry(), this.lotMat);
       this.skiMesh.castShadow = this.skiMesh.receiveShadow = true;
@@ -921,6 +1056,7 @@ export class Game {
     if (this.keys.has("a") || this.keys.has("arrowleft")) this.rig.move(0, -sp);
     if (this.keys.has("d") || this.keys.has("arrowright")) this.rig.move(0, sp);
     this.rig.update(dt);
+    this.tickSim(dt);
     if (this.state.mode === "lot" && this.state.wallView === "cutaway" && this.state.lotId) {
       const f = this.rig.forwardXZ();
       if (f[0] * this.lastCamDir[0] + f[1] * this.lastCamDir[1] < Math.cos((8 * Math.PI) / 180)) this.rebuildLot(this.state.lotId);
@@ -1151,6 +1287,11 @@ export class Game {
       this.drag = null;
       if (!d || d.button !== 0) return;
       if (this.stroke) return this.endStroke(e);
+      if (!d.moved && this.state.tool === "select") {
+        this.raycaster.setFromCamera(this.ndc(e), this.rig.camera);
+        const gid = this.guestsView.pick(this.raycaster);
+        if (gid !== null) return this.selectGuest(gid);
+      }
       if (this.state.mode === "mountain") return this.clickMountain(e, d);
       if (e.ctrlKey || e.metaKey || this.state.tool === "eyedropper") return this.eyedrop(e);
       this.click(e, d);
@@ -1176,6 +1317,11 @@ export class Game {
       if ((e.ctrlKey || e.metaKey) && k === "y") {
         e.preventDefault();
         this.redo();
+        return;
+      }
+      if (k === " ") {
+        e.preventDefault();
+        this.setSpeed(this.sim.state.speed === 0 ? 1 : 0);
         return;
       }
       if (k === "q") this.rotate(-1);

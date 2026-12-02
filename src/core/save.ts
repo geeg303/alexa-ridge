@@ -1,4 +1,5 @@
 // Save / load: the whole game as plain JSON. Terrain is stored as differences from the seed's generated terrain.
+import type { SimState } from "./sim/types";
 import type { Catalog } from "./catalog";
 import type { PlacedObject } from "./objects";
 import type { Roof } from "./roofs";
@@ -8,7 +9,7 @@ import { OLD_START_MONEY, START_MONEY, World, type BizSettings } from "./world";
 import type { Trail } from "./trails";
 import type { Lift } from "./lifts";
 
-export const SAVE_VERSION = 4; // v2 adds paths and business settings; v3 trails and lifts; v4 the $10M starting budget
+export const SAVE_VERSION = 5; // v2 adds paths and business settings; v3 trails and lifts; v4 the $10M starting budget; v5 the simulation
 export const SAVE_TAG = "alexa-ridge";
 
 export interface SaveFile {
@@ -32,6 +33,7 @@ export interface SaveFile {
   biz?: [string, BizSettings][];
   trails?: Trail[];
   lifts?: Lift[];
+  sim?: SimState | null;
 }
 
 const baseTerrain = new Map<number, World>();
@@ -72,6 +74,7 @@ export function serializeWorld(world: World, name?: string): SaveFile {
     paths: [...world.paths.entries()].sort((p, q) => p[0] - q[0]),
     trails: byKey(world.trails).map((t) => ({ ...t, points: t.points.map((p) => ({ ...p })) })),
     lifts: byKey(world.lifts).map((l) => ({ ...l, base: { ...l.base }, top: { ...l.top }, towers: l.towers.map((t) => ({ ...t })) })),
+    sim: world.sim ? JSON.parse(JSON.stringify(world.sim)) : null,
     biz: [...world.biz.entries()].sort((p, q) => (p[0] < q[0] ? -1 : 1)).map(([k, v]) => [k, { ...v, staff: { ...v.staff } }]),
   };
 }
@@ -124,6 +127,7 @@ export function loadWorld(data: unknown, cat?: Catalog): LoadResult {
   const liftIds = new Set(c.lifts.map((l) => l.id));
   for (const t of s.trails ?? []) world.trails.set(t.id, { ...t, points: t.points.map((p) => ({ ...p })) });
   for (const l of s.lifts ?? []) if (liftIds.has(l.def)) world.lifts.set(l.id, { ...l, base: { ...l.base }, top: { ...l.top }, towers: l.towers.map((t) => ({ ...t })) });
+  if (s.sim && typeof s.sim === "object" && Array.isArray(s.sim.guests)) world.sim = JSON.parse(JSON.stringify(s.sim));
   return { world, warnings };
 }
 

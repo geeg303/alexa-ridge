@@ -23,20 +23,29 @@
 - Hallways show as an untyped "Room" label.
 
 ## Known issues (M4)
-- Nothing earns money yet: prices, hours and wages are settings only until guests arrive in M6.
-- Paths are flat decoration; guests don't walk on them yet (M6). "No path" checks only look 2 m around an amenity.
+- ~~Nothing earns money yet~~ (done in M6).
+- Guests walk faster on paths since M6. "No path" checks only look 2 m around an amenity.
 - Quality weights (decor 45, light 25, comfort 15, space 15) are first guesses and will be tuned when guests react to them.
 - "Dark room" checks count windows and lamps, not the time of day.
 - A building on two lots, or a path through a building's doorway, isn't checked.
 - Business names use the lot name; you can't rename businesses yet.
 
 ## Known issues (M5)
-- Nothing moves yet: chairs hang still and queues are empty until guests arrive in M6.
+- ~~Nothing moves yet~~ (done in M6: chairs move, guests queue).
 - Trails are ribbons laid on the terrain; on sharp bumps the snow can show through at the edges. Trails can't be edited after painting (close and repaint).
 - The mountain's shape can't be changed with the terrain tools (they work on village lots only).
 - Grooming and snowmaking are switches only; they take effect with weather in M7. Avalanche control and lift breakdowns are M7.
 - Most of this mountain is steep near the top, so long runs from the summit usually rate ◆ Advanced or harder. Easy runs belong on the lower slopes near the village.
 - Lift prices are first guesses and will be balanced with the economy in M6 (the $10M starting budget makes them easy to afford for now).
 
-## Next: M6
-Guests: they arrive, need things (sleep, food, skiing at their level), choose what to do, walk the village paths and ride and ski the network. Money moves: tickets, rooms, meals, wages and upkeep. A deterministic simulation test with a fixed seed.
+## Known issues (M6)
+- Balance is a first pass. A small resort lands around 3 stars; prices, wages, how many guests come and how fast needs drop will need tuning once there's more to build. Costs are the same every day (weather and seasons are M7).
+- Riders move at the chair's speed but aren't lined up with individual chairs. Lift lines are drawn as a loose crowd at the bottom station.
+- Guests cross open snow in a straight line between the village edge and a lift, and walk through trees on the way.
+- Routes are flow fields over one walking graph (village, buildings and stairs), not a true hierarchical pathfinder. They're cached per destination and rebuilt after edits; fine at a few hundred guests.
+- Guests only pick lifts whose bottom station is near the village; a lift that starts higher up is used only by people skiing down to it.
+- Selling still refunds 100% (no depreciation yet). Multi-level elevators still climb one level.
+- Staff are a number per role, not people walking around.
+
+## Next: M7
+Weather and seasons (snowfall and melt; grooming and snowmaking start to matter), lift breakdowns, avalanche control, season reports and map overlays. A full season plays out with reports.

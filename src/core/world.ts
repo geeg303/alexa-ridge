@@ -1,4 +1,5 @@
 // The World: all mutable game state. Rendering and UI read it; only Commands mutate it.
+import type { SimState } from "./sim/types";
 import { catalog, type Catalog } from "./catalog";
 import { generateLots, generateTerrain, type Lot, type Terrain } from "./terrain";
 import type { Opening, Wall } from "./walls";
@@ -64,6 +65,8 @@ export class World {
   private pendingKinds = new Set<ChangeKind>();
   private pendingLots = new Set<number>();
   version = 0;
+  /** The running resort simulation (guests, day, ledger); saved with the game. Created by the Game on first run. */
+  sim: SimState | null = null;
   /** Bumped by edits that change where guests can walk (walls, floors, doors, objects, paths, terrain, stairs). */
   navVersion = 0;
   /** Bumped by anything that changes what guests can use (the above plus business settings, trails, lifts). */
