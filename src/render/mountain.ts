@@ -209,7 +209,18 @@ export function buildTrail(mb: MeshBuilder, world: World, t: Pick<Trail, "points
 // ------------------------------------------------------------------ lifts
 
 /** A lift: two stations, towers with cross-arms, the cable loop and evenly spaced carriers. */
-export function buildLift(mb: MeshBuilder, world: World, l: Pick<Lift, "def" | "base" | "top" | "towers">, opts: { ghost?: string } = {}): void {
+/** Moving carriers: two meshes (up line, down line) built one spacing short, slid along `dir` by 0..spacing each frame. */
+export interface CarrierLines {
+  up: MeshBuilder;
+  down: MeshBuilder;
+  spacing: number;
+  /** world movement per metre of travel up the line (horizontal unit vector plus average cable rise) */
+  dir: [number, number, number];
+  /** metres of cable per metre of horizontal travel */
+  slope: number;
+}
+
+export function buildLift(mb: MeshBuilder, world: World, l: Pick<Lift, "def" | "base" | "top" | "towers">, opts: { ghost?: string; movers?: CarrierLines } = {}): void {
   const def = world.catalog.lift(l.def);
   const { ground, length, dx, dz } = lineGround(world, l.base, l.top);
   const C = def.colors;
@@ -256,11 +267,21 @@ export function buildLift(mb: MeshBuilder, world: World, l: Pick<Lift, "def" | "
   // carriers
   const st = liftStats(world, def, l.base, l.top, l.towers);
   const spacing = Math.max(def.kind === "surface" ? 8 : 10, st.carrierSpacing * (length / st.slopeLength));
+  const mv = opts.movers;
+  if (mv) {
+    const rise = (sup[sup.length - 1].y - sup[0].y) / Math.max(1, length);
+    mv.spacing = spacing;
+    mv.dir = [dx, rise, dz];
+    mv.slope = st.slopeLength / Math.max(1, length);
+  }
   let k = 0;
   for (let d = sd / 2 + spacing / 2; d < length - sd / 2; d += spacing, k++) {
     for (const side of [-arm, arm]) {
+      // moving: the up line slides forward by up to one spacing, the down line backward, so skip the end one each
+      if (mv && side < 0 && d + spacing >= length - sd / 2) continue;
+      if (mv && side > 0 && d - spacing < sd / 2) continue;
       const y = cableHeightAt(sup, d);
-      carrier(mb, def, at, d, side, y, cCar, cTower, dx, dz, px, pz, (k + (side > 0 ? 1 : 0)) % 2 === 0);
+      carrier(mv ? (side < 0 ? mv.up : mv.down) : mb, def, at, d, side, y, cCar, cTower, dx, dz, px, pz, (k + (side > 0 ? 1 : 0)) % 2 === 0);
     }
   }
 }

@@ -177,5 +177,6 @@ export function buildPlaces(world: World, g: NavGraph): Place[] {
       closedWhy,
     });
   }
-  return out;
+  // stable order (saves sort by key, live worlds keep insertion order): the sim must replay identically after a load
+  return out.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }

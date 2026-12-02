@@ -296,7 +296,7 @@ export function flowField(g: NavGraph, goals: number[]): Field {
     if (d0 > dist[u]) continue;
     for (let e = g.start[u]; e < g.start[u + 1]; e++) {
       const v = g.adj[e];
-      const nd = d0 + g.cost[e];
+      const nd = Math.fround(d0 + g.cost[e]); // dist is Float32: compare in float32 or nodes get skipped as stale
       if (nd < dist[v]) {
         dist[v] = nd;
         next[v] = u;
