@@ -16,6 +16,15 @@ async function drag(page: Page, a: Pt, b: Pt) {
   await page.mouse.up();
 }
 
+test.beforeEach(async ({ page }, info) => {
+  // Optional: mimic a slow CI machine locally with SLOW=4 npx playwright test m2
+  if (process.env.SLOW) {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: Number(process.env.SLOW) });
+  }
+  void info;
+});
+
 test("two-storey chalet with stairs, wallpaper, auto-roof and terrain", async ({ page }) => {
   test.setTimeout(240_000); // CI renders in software; this test does a lot of building
   const errors: string[] = [];
@@ -80,8 +89,7 @@ test("two-storey chalet with stairs, wallpaper, auto-roof and terrain", async ({
   const before = (await W(page)).money;
   const yard = await screen(page, lot.x + lot.w - 3, lot.y + 2);
   await drag(page, yard, { x: yard.x + 30, y: yard.y });
-  const toast = await page.locator(".toast").textContent().catch(() => null);
-  expect((await W(page)).money, `toast: ${toast} yard ${JSON.stringify(yard)}`).toBeLessThan(before);
+  expect((await W(page)).money).toBeLessThan(before);
 
   // eyedropper picks the damask wall covering back
   await page.getByTestId("walls-up").click();

@@ -553,6 +553,7 @@ export class Game {
 
   /** Test/debug hook: screen position of a grid point on the active (or given) lot at the active level. */
   gridToScreen(x: number, y: number, h = 0): { x: number; y: number } {
+    this.rig.settle();
     const lot = this.activeLot() ?? this.world.lotAtPoint({ x, y });
     const base = lot ? (this.activeLot() ? this.base(lot) : lot.height) : this.world.terrain.h(x, y);
     const v = new THREE.Vector3(x, base + h, y).project(this.rig.camera);
