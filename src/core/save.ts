@@ -5,8 +5,10 @@ import type { Roof } from "./roofs";
 import type { Stair } from "./stairs";
 import type { Opening, Wall } from "./walls";
 import { World, type BizSettings } from "./world";
+import type { Trail } from "./trails";
+import type { Lift } from "./lifts";
 
-export const SAVE_VERSION = 2; // v2 adds paths and business settings
+export const SAVE_VERSION = 3; // v2 adds paths and business settings; v3 trails and lifts
 export const SAVE_TAG = "alexa-ridge";
 
 export interface SaveFile {
@@ -28,6 +30,8 @@ export interface SaveFile {
   terrain: { heights: [number, number][]; ground: [number, number][] };
   paths?: [number, string][];
   biz?: [string, BizSettings][];
+  trails?: Trail[];
+  lifts?: Lift[];
 }
 
 const baseTerrain = new Map<number, World>();
@@ -66,6 +70,8 @@ export function serializeWorld(world: World, name?: string): SaveFile {
     roomTypes: [...world.roomTypes.entries()].sort((p, q) => (p[0] < q[0] ? -1 : 1)),
     terrain: { heights, ground },
     paths: [...world.paths.entries()].sort((p, q) => p[0] - q[0]),
+    trails: byKey(world.trails).map((t) => ({ ...t, points: t.points.map((p) => ({ ...p })) })),
+    lifts: byKey(world.lifts).map((l) => ({ ...l, base: { ...l.base }, top: { ...l.top }, towers: l.towers.map((t) => ({ ...t })) })),
     biz: [...world.biz.entries()].sort((p, q) => (p[0] < q[0] ? -1 : 1)).map(([k, v]) => [k, { ...v, staff: { ...v.staff } }]),
   };
 }
@@ -113,6 +119,9 @@ export function loadWorld(data: unknown, cat?: Catalog): LoadResult {
   const pathIds = new Set(c.paths.map((p) => p.id));
   for (const [i, id] of s.paths ?? []) if (pathIds.has(id)) world.paths.set(i, id);
   for (const [k, v] of s.biz ?? []) world.biz.set(k, { ...v, staff: { ...v.staff } });
+  const liftIds = new Set(c.lifts.map((l) => l.id));
+  for (const t of s.trails ?? []) world.trails.set(t.id, { ...t, points: t.points.map((p) => ({ ...p })) });
+  for (const l of s.lifts ?? []) if (liftIds.has(l.def)) world.lifts.set(l.id, { ...l, base: { ...l.base }, top: { ...l.top }, towers: l.towers.map((t) => ({ ...t })) });
   return { world, warnings };
 }
 

@@ -1,0 +1,60 @@
+{
+  "lifts": [
+    {
+      "id": "carpet", "name": "Magic carpet", "kind": "carpet", "desc": "A moving belt for beginners on gentle slopes. No towers.",
+      "seats": 1, "capacity": 900, "speed": 0.8, "loadTime": 5,
+      "minLength": 20, "maxLength": 140, "maxRise": 20, "maxSlope": 12,
+      "towerSpacing": 0, "clearance": 0, "towerMax": 0, "corridor": 4,
+      "price": 6000, "pricePerM": 40, "pricePerTower": 0, "upkeep": 40,
+      "station": [3, 6], "colors": { "station": "#2b6cb0", "cable": "#2b2b2b", "carrier": "#e07a2f", "tower": "#9aa1a8" }
+    },
+    {
+      "id": "tbar", "name": "T-bar", "kind": "surface", "desc": "Skiers are pulled up on the snow, two at a time. Cheap and wind-proof.",
+      "seats": 2, "capacity": 1200, "speed": 3.0, "loadTime": 10,
+      "minLength": 100, "maxLength": 1000, "maxRise": 260, "maxSlope": 34,
+      "towerSpacing": 90, "clearance": 3.5, "towerMax": 9, "corridor": 8,
+      "price": 20000, "pricePerM": 60, "pricePerTower": 1500, "upkeep": 120,
+      "station": [5, 6], "colors": { "station": "#a8332b", "cable": "#3a3a3a", "carrier": "#d8a73a", "tower": "#9aa1a8" }
+    },
+    {
+      "id": "double", "name": "Fixed-grip double chair", "kind": "chair", "desc": "A classic, slow two-seat chairlift.",
+      "seats": 2, "capacity": 1000, "speed": 2.3, "loadTime": 15,
+      "minLength": 150, "maxLength": 1400, "maxRise": 400, "maxSlope": 40,
+      "towerSpacing": 70, "clearance": 6, "towerMax": 18, "corridor": 10,
+      "price": 40000, "pricePerM": 100, "pricePerTower": 3000, "upkeep": 180,
+      "station": [7, 8], "colors": { "station": "#8a6238", "cable": "#2b2b2b", "carrier": "#2f5d46", "tower": "#7d858d" }
+    },
+    {
+      "id": "quad", "name": "Fixed-grip quad chair", "kind": "chair", "desc": "Four seats per chair: twice the riders of a double.",
+      "seats": 4, "capacity": 2000, "speed": 2.5, "loadTime": 15,
+      "minLength": 150, "maxLength": 1600, "maxRise": 450, "maxSlope": 40,
+      "towerSpacing": 70, "clearance": 6, "towerMax": 18, "corridor": 12,
+      "price": 60000, "pricePerM": 130, "pricePerTower": 3500, "upkeep": 240,
+      "station": [8, 9], "colors": { "station": "#8a6238", "cable": "#2b2b2b", "carrier": "#2b6cb0", "tower": "#7d858d" }
+    },
+    {
+      "id": "detach4", "name": "Detachable quad", "kind": "chair", "desc": "Chairs slow down in the stations and race along the cable: fast and comfortable.",
+      "seats": 4, "capacity": 2400, "speed": 5.0, "loadTime": 20,
+      "minLength": 300, "maxLength": 2200, "maxRise": 600, "maxSlope": 42,
+      "towerSpacing": 80, "clearance": 6.5, "towerMax": 20, "corridor": 12,
+      "price": 110000, "pricePerM": 200, "pricePerTower": 5000, "upkeep": 380,
+      "station": [10, 12], "colors": { "station": "#4b4f55", "cable": "#2b2b2b", "carrier": "#c63a2e", "tower": "#9aa1a8" }
+    },
+    {
+      "id": "six", "name": "Detachable six-pack", "kind": "chair", "desc": "Six seats with a bubble cover. The biggest chairlift.",
+      "seats": 6, "capacity": 3000, "speed": 5.5, "loadTime": 20,
+      "minLength": 300, "maxLength": 2500, "maxRise": 650, "maxSlope": 42,
+      "towerSpacing": 85, "clearance": 7, "towerMax": 22, "corridor": 14,
+      "price": 150000, "pricePerM": 260, "pricePerTower": 6500, "upkeep": 480,
+      "station": [12, 14], "colors": { "station": "#4b4f55", "cable": "#2b2b2b", "carrier": "#e8c22e", "tower": "#9aa1a8" }
+    },
+    {
+      "id": "gondola", "name": "Gondola", "kind": "gondola", "desc": "Enclosed 8-person cabins. Carries walkers too, and can link the village to the mountain.",
+      "seats": 8, "capacity": 2800, "speed": 6.0, "loadTime": 25,
+      "minLength": 400, "maxLength": 3000, "maxRise": 800, "maxSlope": 45,
+      "towerSpacing": 110, "clearance": 9, "towerMax": 30, "corridor": 14,
+      "price": 240000, "pricePerM": 400, "pricePerTower": 9000, "upkeep": 650,
+      "station": [14, 18], "colors": { "station": "#5a6168", "cable": "#2b2b2b", "carrier": "#c63a2e", "tower": "#b8bec4" }
+    }
+  ]
+}

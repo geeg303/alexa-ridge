@@ -5,6 +5,8 @@ import type { Roof } from "./roofs";
 import type { Stair } from "./stairs";
 import type { PlacedObject } from "./objects";
 import type { BizSettings } from "./world";
+import type { Trail } from "./trails";
+import type { Lift } from "./lifts";
 import type { World } from "./world";
 
 export interface Command {
@@ -105,6 +107,9 @@ export interface Diff {
   /** terrain grid-point index -> [before, after] height; tile index -> [before, after] ground */
   heights?: Map<number, [number, number]>;
   ground?: Map<number, [number, number]>;
+  /** trail / lift id -> [before, after] (undefined = none) */
+  trails?: Map<string, [Trail | undefined, Trail | undefined]>;
+  lifts?: Map<string, [Lift | undefined, Lift | undefined]>;
 }
 
 export function diffCommand(label: string, cost: number, lots: number[], d: Diff): Command {
@@ -156,6 +161,20 @@ export function diffCommand(label: string, cost: number, lots: number[], d: Diff
         else w.biz.set(k, v[which]!);
       }
       w.touch("business");
+    }
+    if (d.trails) {
+      for (const [k, v] of d.trails) {
+        if (v[which] === undefined) w.trails.delete(k);
+        else w.trails.set(k, v[which]!);
+      }
+      w.touch("trails");
+    }
+    if (d.lifts) {
+      for (const [k, v] of d.lifts) {
+        if (v[which] === undefined) w.lifts.delete(k);
+        else w.lifts.set(k, v[which]!);
+      }
+      w.touch("lifts");
     }
   };
   const setFoundation = (w: World, which: 0 | 1) => {
