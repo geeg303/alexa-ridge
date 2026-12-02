@@ -29,10 +29,16 @@ test("guests arrive, ride, ski and spend money", async ({ page }) => {
 
   // the clock starts paused at 8:00 on day 1
   await expect(page.getByTestId("sim-time")).toContainText("8:00");
+  // the speed buttons run the clock...
   await page.getByTestId("sim-10x").click();
-  await expect.poll(async () => (await sim(page)).skiing, { timeout: 150_000, intervals: [1000] }).toBeGreaterThan(5);
-  // let the morning fill up (10:30) before looking around
-  await expect.poll(async () => (await sim(page)).tick, { timeout: 150_000, intervals: [1000] }).toBeGreaterThan(1500);
+  await expect.poll(async () => (await sim(page)).tick, { timeout: 60_000 }).toBeGreaterThan(20);
+  await page.getByTestId("sim-pause").click();
+  // ...then fast-forward to mid-morning (10:30) without waiting on the frame rate (software GL on CI is slow)
+  await page.evaluate(() => {
+    const sim = (window as any).__alexa.game.sim;
+    sim.run(Math.max(0, 1500 - sim.state.tick));
+  });
+  expect((await sim(page)).skiing).toBeGreaterThan(5);
   await page.getByTestId("sim-1x").click();
   const st = await sim(page);
   expect(st.onSite).toBeGreaterThan(10);

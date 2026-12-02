@@ -1048,7 +1048,8 @@ export class Game {
 
   private frame(): void {
     const now = performance.now();
-    const dt = Math.min(0.1, (now - this.last) / 1000);
+    const raw = (now - this.last) / 1000;
+    const dt = Math.min(0.1, raw);
     this.last = now;
     const sp = this.rig.dist * 0.9 * dt;
     if (this.keys.has("w") || this.keys.has("arrowup")) this.rig.move(sp, 0);
@@ -1056,7 +1057,7 @@ export class Game {
     if (this.keys.has("a") || this.keys.has("arrowleft")) this.rig.move(0, -sp);
     if (this.keys.has("d") || this.keys.has("arrowright")) this.rig.move(0, sp);
     this.rig.update(dt);
-    this.tickSim(dt);
+    this.tickSim(Math.min(1, raw)); // the clock keeps game time on slow computers (up to 1 s of catch-up per frame)
     if (this.state.mode === "lot" && this.state.wallView === "cutaway" && this.state.lotId) {
       const f = this.rig.forwardXZ();
       if (f[0] * this.lastCamDir[0] + f[1] * this.lastCamDir[1] < Math.cos((8 * Math.PI) / 180)) this.rebuildLot(this.state.lotId);
