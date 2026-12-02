@@ -36,7 +36,7 @@
 - The mountain's shape can't be changed with the terrain tools (they work on village lots only).
 - Grooming and snowmaking are switches only; they take effect with weather in M7. Avalanche control and lift breakdowns are M7.
 - Most of this mountain is steep near the top, so long runs from the summit usually rate ◆ Advanced or harder. Easy runs belong on the lower slopes near the village.
-- Lift prices are first guesses and will be balanced with the economy in M6.
+- Lift prices are first guesses and will be balanced with the economy in M6 (the $10M starting budget makes them easy to afford for now).
 
 ## Next: M6
 Guests: they arrive, need things (sleep, food, skiing at their level), choose what to do, walk the village paths and ride and ski the network. Money moves: tickets, rooms, meals, wages and upkeep. A deterministic simulation test with a fixed seed.

@@ -1,5 +1,9 @@
 # Changelog
 
+## Starting budget: $10 million (after M5)
+- New games start with **$10,000,000** instead of $250,000, so there's room to build whatever you like.
+- Games saved before this change get the difference ($9,750,000) added the first time they load, once. Saves are now version 4.
+
 ## M5: The mountain, trails and lifts (tag `m5`)
 - **Mountain view** (⛰ Mountain button, or M): the slopes north of the village are now a real ski mountain. It is built from the game's seed with ridged noise and a weathering pass: about 290 m of vertical, gentle near the village and steeper near the top, with forest up to a tree line and snow-dusted rock on the steepest faces. It meets the village and the far mountains without seams.
 - **Trails:** pick a width (8, 12, 20 or 30 m) and drag down the mountain. Draw one uphill and it's flipped. Trees are cut along the trail; tick **Glade** to leave them standing, which is cheaper and rates harder. Groomed trails show corduroy, and each one gets a sign at the top.
