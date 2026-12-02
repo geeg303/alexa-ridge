@@ -181,7 +181,7 @@ export function SimClock({ state, open, tickSeconds, onSpeed }: { state: SimStat
   return (
     <div class={"rs-clock" + (state.speed === 0 ? " paused" : "")} data-testid="sim-clock">
       <span class="rs-time" data-testid="sim-time">
-        <b>Day {state.day}</b> · {clockText(minute)}
+        <b>Day {state.season?.day ?? state.day}</b> · {clockText(minute)}
       </span>
       <span class="rs-speeds">
         {speeds.map((x) => (
@@ -216,6 +216,7 @@ export function ResortPanel({
   names,
   open = DEFAULT_OPEN,
   tickSeconds = DEFAULT_TICK_SECONDS,
+  extra = [],
 }: {
   state: SimState;
   places: Place[];
@@ -227,8 +228,10 @@ export function ResortPanel({
   /** optional: day open minute and tick length, for the places' open/closed status (default: economy.json values) */
   open?: number;
   tickSeconds?: number;
+  /** more tabs (M7: reports, operations, conditions) */
+  extra?: { id: string; label: string; icon: string; render: () => preact.ComponentChildren }[];
 }) {
-  const [tab, setTab] = useState<ResortTab>("overview");
+  const [tab, setTab] = useState<string>("overview");
   const nm = useMemo<Names>(() => {
     const pn = new Map(places.map((p) => [p.id, p.name]));
     return {
@@ -245,6 +248,11 @@ export function ResortPanel({
             <span>{t.icon}</span> {t.label}
           </button>
         ))}
+        {extra.map((t) => (
+          <button class={tab === t.id ? "on" : ""} onClick={() => setTab(t.id)} data-testid={`resort-tab-${t.id}`}>
+            <span>{t.icon}</span> {t.label}
+          </button>
+        ))}
         <div class="spacer" />
         <span class="rs-cash" title="Cash in the bank">
           Bank <Money n={money} short />
@@ -254,6 +262,7 @@ export function ResortPanel({
         {tab === "overview" && <Overview state={state} />}
         {tab === "money" && <MoneyTab state={state} />}
         {tab === "guests" && <GuestsTab state={state} names={nm} onSelectGuest={onSelectGuest} />}
+        {extra.map((t) => (tab === t.id ? t.render() : null))}
         {tab === "places" && <PlacesTab state={state} places={places} minute={minuteOf(state, open, tickSeconds)} onSelectPlace={onSelectPlace} />}
       </div>
     </div>

@@ -8,6 +8,9 @@ import { BuyPanel, BlueprintPanel, RoomsPanel, GameMenu, NameBox, PANELS } from 
 import { BusinessPanel, VillageBar } from "./business";
 import { MountainBar } from "./mountain";
 import { GuestInspector, ResortPanel, SimClock } from "./resort";
+import { AlertsToast, MountainStatus, OpsPanel, ReportsTab, SeasonReportModal, WeatherBadge } from "./reports";
+import { OVERLAYS, type OverlayKind } from "../render/overlays";
+import { trailInfo } from "../core/sim/weather";
 
 function useGame(game: Game): UIState {
   const [s, setS] = useState(game.state);
@@ -22,6 +25,7 @@ export function App({ game }: { game: Game }) {
   const w = game.world;
   const lot = s.lotId ? w.lot(s.lotId) : undefined;
   const hover = s.hoverLotId ? w.lot(s.hoverLotId) : undefined;
+  const sim = game.sim.state;
   return (
     <div class="ui">
       <header class="topbar">
@@ -81,10 +85,29 @@ export function App({ game }: { game: Game }) {
       </header>
       <div class="simbar">
         <SimClock state={game.sim.state} open={w.catalog.economy.day.open} tickSeconds={w.catalog.economy.tickSeconds} onSpeed={(sp) => game.setSpeed(sp)} />
-        <button class={s.resortOpen ? "on" : ""} title="Your resort: money, guests and businesses" onClick={() => game.toggleResort()} data-testid="resort-toggle">
+        <WeatherBadge weather={sim.weather} forecast={sim.forecast} season={sim.season} kinds={w.catalog.weather.kinds} months={w.catalog.weather.season.months} />
+        <button class={s.resortOpen ? "on" : ""} title="Your resort: money, guests, reports and operations" onClick={() => game.toggleResort()} data-testid="resort-toggle">
           📊 Resort
         </button>
+        <select class="overlay-pick" value={s.overlay} title="Map overlay" onChange={(e) => game.setOverlay((e.target as HTMLSelectElement).value as OverlayKind)} data-testid="overlay-pick">
+          {OVERLAYS.map((o) => (
+            <option value={o.id}>{o.id === "none" ? "🗺 No overlay" : `🗺 ${o.name}`}</option>
+          ))}
+        </select>
       </div>
+      {s.overlay !== "none" && (
+        <div class="overlay-legend" data-testid="overlay-legend">
+          {OVERLAYS.find((o) => o.id === s.overlay)?.legend.map((l) => (
+            <span>
+              <i style={{ background: l.color }} /> {l.label}
+            </span>
+          ))}
+        </div>
+      )}
+      <AlertsToast alerts={(sim.alerts ?? []).filter((a) => a.t >= sim.day * 1440 + game.sim.minute() - 40).slice(-3)} />
+      {sim.showReport != null && sim.reports?.find((r) => r.year === sim.showReport) && (
+        <SeasonReportModal report={sim.reports.find((r) => r.year === sim.showReport)!} onClose={() => game.dismissReport()} />
+      )}
 
       {s.guest !== null && game.sim.guest(s.guest) && (
         <GuestInspector guest={game.sim.guest(s.guest)!} names={game.simNames()} onClose={() => game.selectGuest(null)} />
@@ -134,6 +157,42 @@ export function App({ game }: { game: Game }) {
           open={w.catalog.economy.day.open}
           tickSeconds={w.catalog.economy.tickSeconds}
           onSelectGuest={(id) => game.selectGuest(id)}
+          extra={[
+            { id: "reports", label: "Reports", icon: "📈", render: () => <ReportsTab state={sim} months={w.catalog.weather.season.months} names={game.simNames()} /> },
+            {
+              id: "conditions",
+              label: "Conditions",
+              icon: "❄️",
+              render: () => (
+                <MountainStatus
+                  names={game.simNames()}
+                  snow={sim.snow}
+                  liftOps={sim.liftOps}
+                  lifts={sim.lifts}
+                  trailIds={[...w.trails.keys()]}
+                  liftIds={[...w.lifts.keys()]}
+                  open={w.catalog.economy.day.open}
+                  tickSeconds={w.catalog.economy.tickSeconds}
+                />
+              ),
+            },
+            {
+              id: "ops",
+              label: "Operations",
+              icon: "⚙️",
+              render: () => (
+                <OpsPanel
+                  ops={sim.ops ?? { maintenance: 1, avalancheControl: true, seasonPass: w.catalog.weather.seasonPass.default, snowmaking: true }}
+                  onChange={(o) => game.setOps(o)}
+                  liftCount={w.lifts.size}
+                  riskyTrails={[...w.trails.keys()].filter((id) => trailInfo(w, id).p90 >= w.catalog.weather.avalanche.minSlope).length}
+                  passHolders={sim.passHolders ?? 0}
+                  passFair={w.catalog.weather.seasonPass.fairAt}
+                  rating={sim.rating}
+                />
+              ),
+            },
+          ]}
         />
       ) : (
         <>

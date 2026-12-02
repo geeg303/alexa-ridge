@@ -41,6 +41,9 @@ import { newSim, Sim, TICKS_PER_SECOND } from "../core/sim/sim";
 import type { Guest, SimState } from "../core/sim/types";
 import { liftPoint } from "../core/sim/skiNav";
 import { GuestsView, headingOf, type GuestPos, type GuestPose } from "../render/guests";
+import { WeatherView } from "../render/weather";
+import { OverlayView, type OverlayKind } from "../render/overlays";
+import type { Ops } from "../core/sim/types";
 
 export type Mode = "village" | "lot" | "mountain";
 export type ToolId =
@@ -135,6 +138,7 @@ export interface UIState {
   resortOpen: boolean;
   speed: SimState["speed"];
   simV: number; // bumps when the sim advanced (UI refresh)
+  overlay: OverlayKind; // M7 map overlay
 }
 
 const DEFAULT_ITEM: Record<ToolId, string | null> = {
@@ -206,6 +210,9 @@ export class Game {
   state: UIState;
   readonly sim: Sim;
   private guestsView: GuestsView;
+  private weatherView!: WeatherView;
+  private overlayView!: OverlayView;
+  private overlayTimer = 0;
   private headings = new Map<number, number>();
   private simUi = 0;
   private carrierMeshes: { mesh: THREE.Mesh; dir: [number, number, number]; spacing: number; sign: number; speed: number }[] = [];
@@ -280,6 +287,7 @@ export class Game {
       resortOpen: false,
       speed: 0,
       simV: 0,
+      overlay: "none",
     };
     this.setupScene();
     this.world.sim ??= newSim(this.world);
@@ -287,6 +295,7 @@ export class Game {
     this.sim = new Sim(this.world, this.world.sim);
     this.simDay = this.sim.state.day;
     this.guestsView = new GuestsView(this.scene, this.world);
+    this.overlayView = new OverlayView(this.scene);
     this.world.onChange((kinds, lots) => {
       if (kinds.has("terrain")) updateTerrainMesh(this.terrainMesh, this.world);
       if (kinds.has("paths") || kinds.has("terrain")) this.rebuildPaths();
@@ -314,6 +323,25 @@ export class Game {
     this.sim.state.speed = speed;
     this.set({ speed });
   }
+  setOverlay(kind: OverlayKind): void {
+    this.set({ overlay: kind });
+    this.refreshOverlay();
+  }
+  private refreshOverlay(): void {
+    this.overlayTimer = 0;
+    this.overlayView.update(this.state.overlay, this.sim.ski(), this.sim.state, (x, z) => this.world.heightAt(x, z));
+  }
+  /** Change resort operations (maintenance, avalanche control, snowmaking, season pass price). */
+  setOps(change: Partial<Ops>): void {
+    const s = this.sim.state;
+    s.ops = { ...(s.ops ?? { maintenance: 1, avalancheControl: true, seasonPass: this.world.catalog.weather.seasonPass.default, snowmaking: true }), ...change };
+    this.set({ simV: this.state.simV + 1 });
+    this.scheduleAutosave();
+  }
+  dismissReport(): void {
+    this.sim.state.showReport = null;
+    this.set({ simV: this.state.simV + 1 });
+  }
   selectGuest(id: number | null): void {
     this.guestsView.highlight(id);
     this.set({ guest: id });
@@ -331,8 +359,11 @@ export class Game {
     };
   }
   private tickSim(dt: number): void {
+    if (this.sim.state.showReport != null && this.sim.state.speed !== 0) this.setSpeed(0); // season over: paused while the report is up
     const n = this.sim.advance(dt);
     this.drawGuests();
+    this.overlayTimer += dt;
+    if (this.state.overlay !== "none" && this.overlayTimer > 0.3) this.refreshOverlay();
     // chairs move with the clock (riders travel at the same speed); stopped when paused or the lifts are closed
     const min = this.sim.minute(),
       day = this.world.catalog.economy.day;
@@ -774,7 +805,8 @@ export class Game {
     const s = this.scene;
     s.background = new THREE.Color("#bcd6ee");
     s.fog = new THREE.Fog("#cfe0f0", 380, 1500);
-    s.add(new THREE.HemisphereLight("#dcecff", "#f3e6d4", 1.7));
+    const hemi = new THREE.HemisphereLight("#dcecff", "#f3e6d4", 1.7);
+    s.add(hemi);
     const sun = new THREE.DirectionalLight("#ffe3bd", 2.2);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -782,6 +814,7 @@ export class Game {
     sun.shadow.normalBias = 0.04;
     s.add(sun, sun.target);
     this.sun = sun;
+    this.weatherView = new WeatherView(s, { sun, hemi });
     this.terrainMesh = buildTerrainMesh(this.world);
     const sur = buildSurroundings(this.world.terrain, this.world.seed);
     const forest = buildForest(this.world);
@@ -1075,6 +1108,11 @@ export class Game {
       sc.far = 600;
       sc.updateProjectionMatrix();
     }
+    // weather and time of day (before the first tick of a new game: the plain midday look)
+    const st = this.sim.state;
+    const fresh = !st.weather;
+    this.weatherView.setWeather(fresh ? null : st.weather!, fresh ? 600 : this.sim.minute());
+    this.weatherView.update(dt, this.rig.camera, this.rig.target, this.rig.dist);
     this.renderer.render(this.scene, this.rig.camera);
     this.placeLabels();
   }

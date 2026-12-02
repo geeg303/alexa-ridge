@@ -47,5 +47,13 @@
 - Selling still refunds 100% (no depreciation yet). Multi-level elevators still climb one level.
 - Staff are a number per role, not people walking around.
 
-## Next: M7
-Weather and seasons (snowfall and melt; grooming and snowmaking start to matter), lift breakdowns, avalanche control, season reports and map overlays. A full season plays out with reports.
+## Known issues (M7)
+- Only winter: the off-season is skipped (summer is a stretch goal for later).
+- Snowcats aren't vehicles yet: grooming is a per-run switch that takes effect overnight. Avalanche control is a resort-wide switch, not per run.
+- Breakdowns happen anywhere along a lift at once; riders already on the chair still finish their ride.
+- The bank only warns (alerts) when you're below the debt limit; nothing is repossessed.
+- Balance is still first-pass: one café gets very crowded, and the demo resort earns about $1M a season.
+- Weather visuals are sky, fog, light and falling snow; snow depth doesn't change how the terrain looks yet.
+
+## Next: M8
+Polish: procedural sound, a tutorial, balancing, more content, and a performance pass (60 fps target on the reference scene).
