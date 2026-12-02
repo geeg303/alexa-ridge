@@ -25,7 +25,7 @@ export interface BizSettings {
   staff: Record<string, number>;
 }
 
-export type ChangeKind = "walls" | "floors" | "openings" | "lots" | "money" | "roofs" | "stairs" | "terrain" | "objects" | "rooms" | "paths" | "business" | "trails" | "lifts";
+export type ChangeKind = "walls" | "floors" | "openings" | "lots" | "money" | "roofs" | "stairs" | "terrain" | "objects" | "rooms" | "paths" | "business" | "trails" | "lifts" | "sim";
 
 /** Height (m) of a level's floor on a lot. Level 0 sits on the foundation; -1 is the basement. */
 export function levelBase(lot: Lot, level: number): number {
@@ -64,6 +64,10 @@ export class World {
   private pendingKinds = new Set<ChangeKind>();
   private pendingLots = new Set<number>();
   version = 0;
+  /** Bumped by edits that change where guests can walk (walls, floors, doors, objects, paths, terrain, stairs). */
+  navVersion = 0;
+  /** Bumped by anything that changes what guests can use (the above plus business settings, trails, lifts). */
+  placesVersion = 0;
 
   constructor(seed = 20261130, size = VILLAGE_SIZE, cat: Catalog = catalog) {
     this.seed = seed;
@@ -138,6 +142,10 @@ export class World {
   /** Mark something changed; listeners are notified in flush() (called once per command). */
   touch(kind: ChangeKind, lotId?: number): void {
     this.pendingKinds.add(kind);
+    if (kind !== "money" && kind !== "sim") {
+      this.placesVersion++;
+      if (kind !== "business" && kind !== "trails" && kind !== "lifts" && kind !== "rooms") this.navVersion++;
+    }
     if (lotId !== undefined) this.pendingLots.add(lotId);
   }
   flush(): void {

@@ -11,6 +11,8 @@ import businessData from "../../data/businesses.json";
 import pathData from "../../data/paths.json";
 import liftData from "../../data/lifts.json";
 import trailData from "../../data/trails.json";
+import guestData from "../../data/guests.json";
+import economyData from "../../data/economy.json";
 import { validateObjects, type ObjectDef, type ObjSwatch, type RoomTypeDef } from "./objectDefs";
 
 // every data/objects/*.json file contributes objects (sorted by file name for a stable catalog order)
@@ -147,6 +149,47 @@ export interface TrailData {
   widths: number[];
   names: string[];
 }
+export type NeedId = "energy" | "hunger" | "warmth" | "fun" | "bathroom" | "shopping";
+export interface Archetype {
+  id: "family" | "beginner" | "intermediate" | "expert" | "luxury" | "budget";
+  name: string;
+  share: number;
+  skill: [number, number, number, number]; // chance of each max rating: green, blue, black, double
+  budget: 0 | 1 | 2;
+  gear: number; // chance they need to rent skis
+  likes: string[];
+  jacket: string;
+}
+export interface GuestData {
+  archetypes: Archetype[];
+  names: string[];
+  surnames: string[];
+  needs: { start: Record<NeedId, [number, number]>; decayPerMinute: Record<NeedId, Record<string, number>> };
+  walkSpeed: number;
+  skiSpeed: [number, number, number, number];
+  pace: { snow: number; packed: number; street: number; path: number; inside: number };
+}
+export interface EconomyData {
+  day: { open: number; close: number; liftsOpen: number; liftsClose: number; dayVisitorsLeave: [number, number] };
+  tickSeconds: number;
+  arrivals: {
+    base: number;
+    perStar: number;
+    perLift: number;
+    perTrail: number;
+    noSkiing: number;
+    jitter: number;
+    window: [number, number];
+    walkIns: number;
+    carsPerParkingTile: number;
+    perShuttleStop: number;
+    maxGuests: number;
+  };
+  lodging: { baseOccupancy: number; perStar: number; maxOccupancy: number; nights: [number, number]; guestsPerRoom: [number, number]; checkout: number };
+  rating: { start: number; ema: number };
+  upkeep: { perFloorM2: number; snowGunPerDay: number; parkingFee: number };
+  prices: { fallbackTicket: number };
+}
 export interface PathDef {
   id: string;
   name: string;
@@ -226,6 +269,8 @@ export interface CatalogData {
   paths: PathDef[];
   lifts: LiftDef[];
   trails: TrailData;
+  guests: GuestData;
+  economy: EconomyData;
 }
 
 export interface Catalog extends CatalogData {
@@ -278,6 +323,8 @@ const defaultData = (): CatalogData => ({
   paths: pathData.paths as PathDef[],
   lifts: liftData.lifts as LiftDef[],
   trails: trailData as TrailData,
+  guests: guestData as unknown as GuestData,
+  economy: economyData as unknown as EconomyData,
 });
 
 export function makeCatalog(overrides: Partial<CatalogData> = {}): Catalog {
@@ -443,6 +490,13 @@ export function validateCatalog(c: Catalog): string[] {
   const r = c.trails.ratings;
   for (let i = 1; i < r.length; i++) if (!(r[i].maxSlope > r[i - 1].maxSlope)) errs.push("trail ratings must get steeper in order");
   if (c.trails.names.length < 10) errs.push("trails: need at least 10 names");
+  const share = c.guests.archetypes.reduce((t, a) => t + a.share, 0);
+  if (Math.abs(share - 1) > 0.001) errs.push(`guest archetype shares add up to ${share}, not 1`);
+  for (const a of c.guests.archetypes) {
+    if (Math.abs(a.skill.reduce((t, v) => t + v, 0) - 1) > 0.001) errs.push(`archetype ${a.id}: skill chances must add up to 1`);
+    if (!HEX.test(a.jacket)) errs.push(`archetype ${a.id}: jacket colour`);
+  }
+  if (c.guests.names.length < 20 || c.guests.surnames.length < 10) errs.push("guests: need more names");
   if (new Set(c.trails.names).size !== c.trails.names.length) errs.push("trails: duplicate names");
   for (const p of c.paths) if (![p.color, p.alt, p.edge].every((v) => HEX.test(v)) || !(p.price > 0)) errs.push(`path ${p.id}: colours/price`);
   return errs;
