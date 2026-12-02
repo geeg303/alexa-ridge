@@ -45,7 +45,7 @@ export function buildLotObjects(mb: MeshBuilder, world: World, lot: Lot, levels:
     if (hidden.has(o.id) || !levels(o.level)) continue;
     if (o.x < lot.x || o.y < lot.y || o.x >= lot.x + lot.w || o.y >= lot.y + lot.h) continue;
     const def = world.catalog.object(o.def);
-    if (def.place === "wall" && wallVisible && !wallVisible(o, def)) continue;
+    if (wallVisible && !wallVisible(o, def)) continue;
     let occ = occs.get(o.level);
     if (!occ && def.place === "counter") occs.set(o.level, (occ = new Occupancy(world, o.level)));
     const sw = def.swatches[Math.min(o.sw, def.swatches.length - 1)];

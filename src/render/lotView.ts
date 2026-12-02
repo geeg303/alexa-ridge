@@ -67,12 +67,16 @@ export function buildLotMesh(world: World, lot: Lot, opt: LotViewOptions): THREE
   const shownHeights = new Map<string, number>();
   for (let level = bottom; level <= top; level++) {
     const isActive = opt.activeLevel === level;
-    buildLevel(mb, world, lot, level, isActive ? opt.view : "up", opt.camDir, isActive ? detectRooms(world, lot, level) : null, shownHeights);
+    buildLevel(mb, world, lot, level, isActive ? opt.view : "up", opt.camDir, isActive ? detectRooms(world, lot, level) : null, shownHeights, opt.activeLevel === null ? hiddenInside(world, lot, level) : null);
   }
   // furniture: hide wall objects whose wall has been cut down below them
-  buildLotObjects(mb, world, lot, (l) => l >= bottom && l <= top, opt.hidden, (o, def) =>
-    backSegments(o, def).every((k) => (shownHeights.get(k) ?? 3) >= (def.elev ?? 0) + def.h - 0.05),
-  );
+  // village view: furniture under a roof can't be seen (glass is opaque), so skip it; it's most of a furnished lot's triangles
+  const roofs = opt.activeLevel === null ? [...world.roofs.values()].filter((r) => r.x1 > lot.x && r.x0 < lot.x + lot.w && r.y1 > lot.y && r.y0 < lot.y + lot.h) : [];
+  const covered = (o: { x: number; y: number; level: number }) => roofs.some((r) => o.x >= r.x0 && o.x < r.x1 && o.y >= r.y0 && o.y < r.y1 && r.level >= o.level);
+  buildLotObjects(mb, world, lot, (l) => l >= bottom && l <= top, opt.hidden, (o, def) => {
+    if (roofs.length && def.place !== "wall" && covered(o)) return false;
+    return def.place !== "wall" || backSegments(o, def).every((k) => (shownHeights.get(k) ?? 3) >= (def.elev ?? 0) + def.h - 0.05);
+  });
   if (lot.foundation > 0 && top >= 0) buildFoundation(mb, world, lot);
   // roofs: below the active level always; on the active level only with walls up; above it never
   for (const r of world.roofs.values()) {
@@ -114,7 +118,20 @@ function gableColor(world: World, lot: Lot, level: number, box: { x0: number; y0
   return best;
 }
 
-function buildLevel(mb: MeshBuilder, world: World, lot: Lot, level: number, view: WallView, camDir: [number, number], rm: RoomMap | null, shownHeights: Map<string, number>): void {
+/** Village view: a wall face that looks into a room with a roof or a floor above it can't be seen from outside. */
+function hiddenInside(world: World, lot: Lot, level: number): ((x: number, y: number, q: Quarter) => boolean) | null {
+  const roofs = [...world.roofs.values()].filter((r) => r.level >= level && r.x1 > lot.x && r.x0 < lot.x + lot.w && r.y1 > lot.y && r.y0 < lot.y + lot.h);
+  const rm = detectRooms(world, lot, level);
+  if (!rm.rooms.length) return null;
+  return (x, y, q) => {
+    if (roomAt(rm, x, y, q) < 0) return false;
+    if (roofs.some((r) => x >= r.x0 && x < r.x1 && y >= r.y0 && y < r.y1)) return true;
+    for (let k = 0; k < 4; k++) if (world.floors.has(`${level + 1}:${x}:${y}:${k}`)) return true;
+    return false;
+  };
+}
+
+function buildLevel(mb: MeshBuilder, world: World, lot: Lot, level: number, view: WallView, camDir: [number, number], rm: RoomMap | null, shownHeights: Map<string, number>, inside: ((x: number, y: number, q: Quarter) => boolean) | null = null): void {
   const base = levelBase(lot, level);
   const walls = lotWalls(world, lot, level);
   const posts = postPoints(walls);
@@ -165,14 +182,18 @@ function buildLevel(mb: MeshBuilder, world: World, lot: Lot, level: number, view
     const n: V3 = [uy, 0, -ux]; // pos-side normal
     const sAt = ux * a[0] + uy * a[2];
     const seed = (w.a.x * 31 + w.a.y * 17 + level * 7) | 0;
+    // pattern detail (bricks, planks, wallpaper motifs) only on faces you can actually see
+    const sides = inside ? wallSides(w.a, w.b) : null;
+    const showPos = !sides || !inside!(...sides.pos),
+      showNeg = !sides || !inside!(...sides.neg);
     const piece = (y0: number, y1: number) => {
       if (y1 - y0 < 0.001) return;
       const segLen = Math.hypot(b[0] - a[0], b[2] - a[2]);
       const o = v3.add(v3.add(a, v3.mul(n, -WALL_T / 2)), [0, y0, 0]);
       mb.box(o, v3.sub(b, a), [0, y1 - y0, 0], v3.mul(n, WALL_T), cPos, trim, cNeg, cPos);
       // pattern overlays: pos face (at +n), neg face (at -n, mirrored direction so s still runs a->b)
-      drawPattern(mb, pos.covering.pattern, pos.sw, v3.add(v3.add(a, v3.mul(n, WALL_T / 2)), [0, y0, 0]), u, n, segLen, y0, y1, sAt, seed, H);
-      drawPattern(mb, neg.covering.pattern, neg.sw, v3.add(v3.add(a, v3.mul(n, -WALL_T / 2)), [0, y0, 0]), u, v3.mul(n, -1), segLen, y0, y1, sAt, seed + 1, H);
+      if (showPos) drawPattern(mb, pos.covering.pattern, pos.sw, v3.add(v3.add(a, v3.mul(n, WALL_T / 2)), [0, y0, 0]), u, n, segLen, y0, y1, sAt, seed, H);
+      if (showNeg) drawPattern(mb, neg.covering.pattern, neg.sw, v3.add(v3.add(a, v3.mul(n, -WALL_T / 2)), [0, y0, 0]), u, v3.mul(n, -1), segLen, y0, y1, sAt, seed + 1, H);
     };
     const opId = world.openingBySeg.get(w.key);
     if (opId) {

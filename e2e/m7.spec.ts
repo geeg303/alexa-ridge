@@ -9,7 +9,7 @@ test("a snowy day, overlays, conditions, operations and the season report", asyn
   await page.goto("/?fresh=1");
   await page.waitForFunction(() => (window as any).__alexa?.game);
   const errors = await page.evaluate(async () => {
-    const { buildDemoResort } = await import("/tests/demoResort.ts" as string);
+    const { buildDemoResort } = await import("/src/dev/demoResort.ts" as string);
     const a = (window as any).__alexa;
     return buildDemoResort(a.world, a.game.history).errors as string[];
   });

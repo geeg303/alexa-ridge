@@ -22,6 +22,7 @@ npm run dev
 Then open the address it prints (http://localhost:5173). Press Ctrl+C in PowerShell to stop the game.
 
 ### Controls
+- **New here?** A short tutorial starts on a new game and walks you through your first building, lift and trail. Press **?** at the top for all the controls or to start the tutorial again. 🔊 next to it sets the sound.
 - **Camera:** right-drag to orbit; middle-drag or WASD/arrow keys to pan; mouse wheel to zoom; Q and E rotate 90°.
 - **Village view:** click a lot to select it. Gold outlines are yours and white ones are for sale. "Build on this lot" (or Tab) enters lot edit. The bottom bar has:
   - **Paths & roads:** pick a path type and width, then drag on the ground (one corner per drag). "Remove path" refunds.
@@ -50,6 +51,8 @@ Then open the address it prints (http://localhost:5173). Press Ctrl+C in PowerSh
 - **The resort clock** (just under the top bar): the game opens paused at 8:00. ▶ runs it, ▶▶ and ▶▶▶ are faster, ⏩ fast-forwards (a day in a couple of seconds), ❚❚ (or **Space**) pauses. Guests start arriving in the morning, the lifts run 8:30-16:00 and everyone goes home or to bed by 22:00. The stars are your resort rating and 👥 is how many guests are here now.
 - **📊 Resort** opens the resort panel: **Overview** (today's guests, happiness, top complaints and praise), **Money** (income and costs today, and the last few days), **Guests** (everyone here and what they're doing; click one), **Places** (each business: price against what guests think is fair, open or closed and why, how busy). Click a guest on screen, or in the list, to see their needs, money spent and thoughts.
 - **Weather and seasons** (M7): the clock bar shows the date, weather and new snow; hover it for the forecast. The 🗺 menu next to it shows map overlays (snow depth, snow surface, avalanche risk, lift status, crowds). In **📊 Resort**, **Conditions** is the lift and trail board, **Operations** sets lift maintenance, avalanche control, overnight snowmaking and the season pass price, and **Reports** has the week and season so far. At the end of each 120-day season you get a report card.
+- **Speed keys:** Space pauses, **1 / 2 / 3** are the three speeds and **4** fast-forwards. **F3** shows frame stats.
+- **Performance check:** open http://localhost:5173/?bench=1 to build a big test village (30 buildings, about 500 guests) with the frame stats on. 55+ fps shows green.
 - **Game menu** (top right): Save, Load, Export to a file, Import from a file, New game. The game also autosaves as you build and picks up where you left off.
 - **Levels:** the ▲/▼ buttons at the top (or Page Up/Page Down) change floors. The Foundation setting is in the Rooms panel.
 - **Ctrl+Z / Ctrl+Y** undo and redo. **C** cycles the wall view (Walls up, Cutaway, Walls down). **Esc** cancels the current tool; Esc again or the Village button goes back.

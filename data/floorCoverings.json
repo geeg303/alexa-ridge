@@ -24,6 +24,14 @@
     { "id": "floor-concrete", "name": "Polished concrete", "price": 8, "color": "#a6a6a3", "alt": "#9c9c99", "pattern": "solid", "rooms": ["storage", "staff", "rental"] },
     { "id": "floor-deck", "name": "Cedar decking", "price": 14, "color": "#a8703f", "alt": "#935f33", "pattern": "plank", "rooms": ["outdoor"], "swatches": [{ "color": "#8c8780", "alt": "#7a756e" }] },
     { "id": "floor-heated", "name": "Heated stone (snow-melt)", "price": 35, "color": "#c9c3b8", "alt": "#b9b2a5", "pattern": "stone", "rooms": ["outdoor", "lobby"] },
-    { "id": "floor-teak", "name": "Spa teak slats", "price": 24, "color": "#9a6436", "alt": "#80522b", "pattern": "plank", "rooms": ["spa"] }
+    { "id": "floor-teak", "name": "Spa teak slats", "price": 24, "color": "#9a6436", "alt": "#80522b", "pattern": "plank", "rooms": ["spa"] },
+    {"id": "floor-oak-herringbone", "name": "Oak herringbone parquet", "price": 26, "color": "#c49a62", "alt": "#ad8550", "pattern": "herring", "rooms": ["lobby", "dining", "guest", "spa"], "swatches": [{"color": "#e0c9a2", "alt": "#cdb38a"}, {"color": "#7a5232", "alt": "#694528"}]},
+    {"id": "floor-cork", "name": "Cork tiles", "price": 15, "color": "#b98a5a", "alt": "#a97b4d", "pattern": "tile", "rooms": ["guest", "staff", "spa", "living"], "swatches": [{"color": "#7a5232", "alt": "#6b4729"}]},
+    {"id": "floor-river-stone", "name": "River pebble floor", "price": 24, "color": "#a39e96", "alt": "#7f7a72", "pattern": "stone", "rooms": ["spa", "restroom", "locker"], "swatches": [{"color": "#b59c84", "alt": "#97806b"}, {"color": "#5e5b58", "alt": "#4a4744"}]},
+    {"id": "floor-limestone", "name": "Limestone tile", "price": 30, "color": "#e3d8c4", "alt": "#d2c5ad", "pattern": "tile", "rooms": ["lobby", "restroom", "spa", "dining"], "swatches": [{"color": "#cfc4b2", "alt": "#bdb19d"}]},
+    {"id": "floor-carpet-loden", "name": "Loden wool carpet", "price": 12, "color": "#3d5a40", "alt": "#39553c", "pattern": "solid", "rooms": ["guest", "lobby", "bar"], "swatches": [{"color": "#6b4a3a", "alt": "#654536"}, {"color": "#8c8f94", "alt": "#86898e"}]},
+    {"id": "floor-hickory-wide", "name": "Wide-plank hickory", "price": 22, "color": "#b5895a", "alt": "#946a42", "pattern": "plank", "rooms": ["lobby", "dining", "bar", "retail"], "swatches": [{"color": "#d4b48a", "alt": "#b89670"}, {"color": "#6b4a32", "alt": "#573b27"}]},
+    {"id": "floor-quarry-tile", "name": "Red quarry tile", "price": 14, "color": "#9a4a33", "alt": "#7f3d2a", "pattern": "tile", "rooms": ["kitchen", "restroom", "rental", "outdoor"], "swatches": [{"color": "#7a6a5c", "alt": "#655749"}]},
+    {"id": "floor-tartan-carpet", "name": "Tartan wool carpet", "price": 14, "color": "#b3262d", "alt": "#1f3a6b", "pattern": "checker", "rooms": ["guest", "lobby", "bar"], "swatches": [{"color": "#1f3a2c", "alt": "#1b2440"}, {"color": "#c9b48a", "alt": "#7a2a2a"}]}
   ]
 }

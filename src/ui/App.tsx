@@ -11,6 +11,19 @@ import { GuestInspector, ResortPanel, SimClock } from "./resort";
 import { AlertsToast, MountainStatus, OpsPanel, ReportsTab, SeasonReportModal, WeatherBadge } from "./reports";
 import { OVERLAYS, type OverlayKind } from "../render/overlays";
 import { trailInfo } from "../core/sim/weather";
+import { canAdvance, loadTutorial, nextStep, saveTutorial, snapshot, TUTORIAL_STEPS, type TutorialState } from "../core/tutorial";
+import { HelpButton, HelpCard, Spotlight, TutorialCard } from "./tutorial";
+import { SoundControl } from "./soundControl";
+
+/** localStorage, or a throwaway stand-in when it's blocked */
+const store: Pick<Storage, "getItem" | "setItem"> = (() => {
+  try {
+    return window.localStorage;
+  } catch {
+    const m = new Map<string, string>();
+    return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
+  }
+})();
 
 function useGame(game: Game): UIState {
   const [s, setS] = useState(game.state);
@@ -26,11 +39,35 @@ export function App({ game }: { game: Game }) {
   const lot = s.lotId ? w.lot(s.lotId) : undefined;
   const hover = s.hoverLotId ? w.lot(s.hoverLotId) : undefined;
   const sim = game.sim.state;
+  // ---- M8 tutorial: starts by itself on a brand-new game (not in automated tests), resumable, skippable
+  const [tut, setTut] = useState<TutorialState | null>(() => {
+    const saved = loadTutorial(store);
+    const freshWorld = w.walls.size === 0 && w.trails.size === 0 && w.lifts.size === 0;
+    if (saved) return saved;
+    return freshWorld && !navigator.webdriver ? { step: 0, dismissed: false, completed: false } : null;
+  });
+  const [base, setBase] = useState(() => snapshot(w, sim));
+  const [help, setHelp] = useState(false);
+  const tutActive = !!tut && !tut.dismissed && !tut.completed && tut.step < TUTORIAL_STEPS.length && sim.showReport == null && !s.naming;
+  const updateTut = (t: TutorialState) => {
+    setTut(t);
+    saveTutorial(store, t);
+    setBase(snapshot(w, game.sim.state));
+  };
+  const tctx = { world: w, ui: { mode: s.mode, lotId: s.lotId, tool: s.tool, panel: s.panel, resortOpen: s.resortOpen, speed: s.speed }, sim, baseline: base };
+  useEffect(() => {
+    if (!tutActive) return;
+    const n = nextStep(tut!.step, tctx, base);
+    if (n === tut!.step) return;
+    const id = setTimeout(() => updateTut({ ...tut!, step: n, completed: n >= TUTORIAL_STEPS.length }), 700);
+    return () => clearTimeout(id);
+  });
   return (
     <div class="ui">
-      <header class="topbar">
+      <header class={"topbar" + (s.mode === "lot" ? " lotmode" : "")}>
         <div class="brand">
-          <span class="logo">▲</span> Alexa Ridge
+          <span class="logo">▲</span>
+          <span class="name"> Alexa Ridge</span>
         </div>
         <div class="money" data-testid="money">
           {money(s.money)}
@@ -81,6 +118,8 @@ export function App({ game }: { game: Game }) {
             ⛰ Mountain
           </button>
         ) : null}
+        <SoundControl sound={game.sound} />
+        <HelpButton onClick={() => setHelp(!help)} />
         <GameMenu game={game} s={s} />
       </header>
       <div class="simbar">
@@ -103,6 +142,33 @@ export function App({ game }: { game: Game }) {
             </span>
           ))}
         </div>
+      )}
+      {s.stats && <Stats game={game} />}
+      {tutActive && (
+        <>
+          <Spotlight target={TUTORIAL_STEPS[tut!.step].target} />
+          <TutorialCard
+            step={TUTORIAL_STEPS[tut!.step]}
+            index={tut!.step}
+            total={TUTORIAL_STEPS.length}
+            canNext={canAdvance(tut!.step, tctx, base)}
+            onNext={() => {
+              const n = tut!.step + 1;
+              updateTut({ ...tut!, step: Math.min(n, TUTORIAL_STEPS.length - 1), completed: n >= TUTORIAL_STEPS.length });
+            }}
+            onBack={() => updateTut({ ...tut!, step: Math.max(0, tut!.step - 1) })}
+            onSkip={() => updateTut({ ...tut!, dismissed: true })}
+          />
+        </>
+      )}
+      {help && (
+        <HelpCard
+          onClose={() => setHelp(false)}
+          onRestartTutorial={() => {
+            setHelp(false);
+            updateTut({ step: 0, dismissed: false, completed: false });
+          }}
+        />
       )}
       <AlertsToast alerts={(sim.alerts ?? []).filter((a) => a.t >= sim.day * 1440 + game.sim.minute() - 40).slice(-3)} />
       {sim.showReport != null && sim.reports?.find((r) => r.year === sim.showReport) && (
@@ -461,5 +527,35 @@ function Card(p: { on: boolean; onClick: () => void; title: string; sub: string;
       <div class="t">{p.title}</div>
       <div class="s">{p.sub}</div>
     </button>
+  );
+}
+
+/** M8: frame stats (F3, or ?perf=1): frames per second, JS time per frame, draw calls, triangles, guests. */
+function Stats({ game }: { game: Game }) {
+  const [, tick] = useState(0);
+  const [fps, setFps] = useState(0);
+  useEffect(() => {
+    let f0 = game.perf.frames,
+      t0 = performance.now();
+    const id = setInterval(() => {
+      const now = performance.now();
+      setFps(((game.perf.frames - f0) * 1000) / (now - t0));
+      f0 = game.perf.frames;
+      t0 = now;
+      tick((n) => n + 1);
+    }, 1000);
+    return () => clearInterval(id);
+  }, [game]);
+  const p = game.perf;
+  const info = game.renderer.info.render;
+  const g = game.sim.state.guests.filter((x) => x.act.k !== "gone").length;
+  return (
+    <div class="statsbox" data-testid="stats">
+      <b class={fps >= 55 ? "good" : fps >= 30 ? "ok" : "bad"}>{fps.toFixed(0)} fps</b>
+      <span>JS {p.frame.toFixed(1)} ms/frame (sim {p.sim.toFixed(1)}, guests {p.guests.toFixed(1)}, render call {p.render.toFixed(1)})</span>
+      <span>
+        {info.calls} draw calls · {(info.triangles / 1000).toFixed(0)}k triangles · {g} guests
+      </span>
+    </div>
   );
 }

@@ -1,4 +1,4 @@
-// Builds the 10 starter buildings with the same planners the player uses, then saves each as a blueprint in
+// Builds the starter buildings with the same planners the player uses, then saves each as a blueprint in
 // data/blueprints/. Run:  GEN_STARTERS=1 npx vitest run tests/gen-starters.test.ts
 // Every placement goes through the normal rules, so a starter can never contain something a player couldn't build.
 import { writeFileSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
@@ -15,6 +15,8 @@ import type { Lot } from "../src/core/terrain";
 import type { Quarter } from "../src/core/types";
 import { wallKey, wallSides, type Side } from "../src/core/walls";
 import { World } from "../src/core/world";
+import { planPlaceBlueprint, STARTERS } from "../src/core/blueprints";
+import { villageBusinesses } from "../src/core/businesses";
 
 type Rot = 0 | 1 | 2 | 3;
 
@@ -207,7 +209,7 @@ const O = {
   chimney: ["chimney-stack", "chimney-stone"],
 };
 
-/** The ten starters. Each returns its blueprint; coordinates are relative to the building's corner. */
+/** The starters. Each returns its blueprint; coordinates are relative to the building's corner. */
 const STARTER_BUILDERS: [string, (b: B) => Blueprint][] = [
   [
     "01-chalet",
@@ -585,10 +587,114 @@ const STARTER_BUILDERS: [string, (b: B) => Blueprint][] = [
       return b.capture("starter-gondola", 10, 7, "Gondola base station hall: open timber shell, benches and a trail map (lift comes in M5).");
     },
   ],
+  [
+    "11-spa",
+    (b) => {
+      // Alpenglow Spa: a hot-tub hall in front; sauna, restroom and treatment room behind
+      b.room(0, 0, 10, 8, { wall: "wall-stone", floor: "floor-limestone" });
+      b.wall(0, 3, 10, 3, { style: "wall-stone" });
+      b.wall(4, 0, 4, 3, { style: "wall-stone" });
+      b.wall(6, 0, 6, 3, { style: "wall-stone" });
+      b.floor(0, 0, 3, 2, "floor-teak");
+      b.floor(4, 0, 5, 2, "floor-river-stone");
+      b.floor(6, 0, 9, 2, "floor-cork");
+      b.open("door-arched-double", 4, 8, "h");
+      b.open("win-bay-tall", 0, 8, "h");
+      b.open("win-shutters-double", 7, 8, "h");
+      b.open("win-tall", 0, 5, "v");
+      b.open("win-tall", 10, 5, "v");
+      b.open("win-clerestory", 0, 0, "h");
+      b.open("win-round", 10, 1, "v");
+      b.open("door-pine", 1, 3, "h");
+      b.open("door-dutch", 5, 3, "h");
+      b.open("door-barn-slide", 7, 3, "h");
+      b.paintIn(1, 1, "wc-shiplap-cedar");
+      b.paintIn(5, 1, "wc-mosaic");
+      b.paintIn(8, 1, "wc-birchbark");
+      b.paintIn(5, 6, "wc-slate-tile@2");
+      b.paintOut("wc-log-chinked");
+      // sauna
+      b.obj("stove-sauna-rocks", 0, 0, 0);
+      b.obj("bench-sauna-tiered", 2, 0, 0);
+      b.obj("bench-sauna-tiered", 3, 1, 1);
+      b.obj(O.pendant, 1, 1, 0);
+      // restroom
+      b.obj(O.toilet, 4, 0, 0);
+      b.obj(O.vanity, 5, 0, 0);
+      b.obj(O.pendant, 4, 1, 0);
+      // treatment room
+      b.obj(O.massage, 7, 0, 0);
+      b.obj("chair-pedicure-spa", 9, 0, 0, { sw: 2 });
+      b.obj("spa-towel-shelf", 6, 0, 0);
+      b.obj("fountain-zen-wall", 8, 0, 0);
+      b.obj(O.pendant, 7, 1, 0);
+      // hot-tub hall
+      b.obj(O.hotTub, 6, 4, 0);
+      b.obj(O.lounger, 1, 4, 0);
+      b.obj(O.lounger, 2, 4, 0);
+      b.obj(O.lounger, 3, 4, 0);
+      b.obj("fountain-zen-wall", 3, 3, 0);
+      b.obj(O.plant, 9, 7, 0);
+      b.obj(O.plant, 0, 7, 0);
+      b.obj("plant-fiddle-leaf", 9, 3, 0);
+      b.obj("chandelier-antler-grand", 6, 4, 0);
+      b.obj("sconce-antler", 0, 4, 3);
+      b.obj(O.pendant, 2, 5, 0);
+      b.autoRoof("hip", "roof-slate", 30, 0.7);
+      return b.capture("starter-spa", 10, 8, "Alpenglow Spa: hot-tub hall, cedar sauna, treatment room and a restroom.");
+    },
+  ],
+  [
+    "12-outfitter",
+    (b) => {
+      // Summit Outfitters: a ski & outdoor shop floor with a stock room at the back
+      b.room(0, 0, 10, 7, { wall: "wall-log", floor: "floor-hickory-wide" });
+      b.wall(7, 0, 7, 3, { style: "wall-log" });
+      b.wall(7, 3, 10, 3, { style: "wall-log" });
+      b.floor(7, 0, 9, 2, "floor-concrete");
+      b.open("door-glass-auto", 4, 7, "h");
+      b.open("win-picture", 1, 7, "h");
+      b.open("win-picture", 7, 7, "h");
+      b.open("win-tall", 0, 3, "v");
+      b.open("win-tall", 10, 5, "v");
+      b.open("win-fanlight", 2, 0, "h");
+      b.open("door-barn-slide", 8, 3, "h");
+      b.paintIn(3, 4, "wc-heart-batten@2");
+      b.paintIn(8, 1, "wc-plaster@2");
+      b.paintOut("wc-shiplap-cedar");
+      // checkout
+      b.obj("counter-checkout-log", 5, 1, 0);
+      b.obj(O.register, 5, 1, 0);
+      // displays
+      b.obj("shelf-gondola-island", 2, 4, 0);
+      b.obj("rack-clothes-round", 5, 4, 0);
+      b.obj("table-display-nesting", 7, 4, 0);
+      b.obj("rack-ski-aframe", 0, 1, 3);
+      b.obj(O.mannequin, 9, 6, 2);
+      b.obj("tower-goggles", 4, 0, 0);
+      b.obj("bin-socks-hats", 0, 6, 0);
+      b.obj("shelf-helmets", 6, 0, 0);
+      b.obj("rack-jacket-wall", 1, 0, 0);
+      b.obj("rack-jacket-wall", 0, 4, 3);
+      b.obj("map-resort-wall", 6, 1, 1);
+      b.obj("mount-crossed-skis", 9, 4, 1);
+      b.obj("banner-wall-pennant", 5, 0, 0);
+      b.obj(O.bootBench, 2, 6, 2);
+      b.obj(O.pendant, 2, 2, 0);
+      b.obj(O.pendant, 5, 5, 0);
+      b.obj(O.pendant, 8, 5, 0);
+      // stock room
+      b.obj(O.shelf, 8, 0, 0);
+      b.obj(O.crates, 7, 2, 0);
+      b.obj(O.pendant, 8, 1, 0);
+      b.autoRoof("gable", "roof-metal", 32, 0.6);
+      return b.capture("starter-outfitter", 10, 7, "Summit Outfitters: a ski & outdoor shop with displays, a checkout and a stock room.");
+    },
+  ],
 ];
 
 describe.skipIf(!process.env.GEN_STARTERS)("generate starter buildings", () => {
-  it("builds all ten and writes data/blueprints", () => {
+  it("builds all twelve and writes data/blueprints", () => {
     mkdirSync("data/blueprints", { recursive: true });
     for (const f of readdirSync("data/blueprints")) if (f.endsWith(".json")) unlinkSync(`data/blueprints/${f}`);
     const made: string[] = [];
@@ -608,12 +714,33 @@ describe.skipIf(!process.env.GEN_STARTERS)("generate starter buildings", () => {
         "08-hotel": "Gasthof Hotel",
         "09-lodge": "Mid-Mountain Lodge",
         "10-gondola": "Gondola Base Station",
+        "11-spa": "Alpenglow Spa",
+        "12-outfitter": "Summit Outfitters",
       }[file]!;
       writeFileSync(`data/blueprints/${file}.json`, JSON.stringify(bp) + "\n");
       made.push(`${file}: ${bp.walls.length} walls, ${bp.objects.length} objects`);
     }
     console.log(made.join("\n"));
     expect(errors).toEqual([]);
-    expect(made.length).toBe(10);
+    expect(made.length).toBe(STARTER_BUILDERS.length);
+  });
+});
+
+describe("M8 starter buildings", () => {
+  it.each([
+    ["starter-spa", "spa"],
+    ["starter-outfitter", "shop"],
+  ])("%s is detected as a %s with no errors or warnings", (id, biz) => {
+    const w = new World(4321);
+    w.money = 1e8;
+    const l = w.lots.find((x) => x.owned)!;
+    const bp = STARTERS.find((b) => b.id === id);
+    expect(bp, `${id} blueprint exists`).toBeTruthy();
+    const p = planPlaceBlueprint(w, l.id, bp!, l.x + 2, l.y + 2, 0);
+    expect(p.issues).toEqual([]);
+    expect(new History().exec(w, p.cmd!)).toBe(true);
+    const list = villageBusinesses(w, l.id).businesses;
+    expect(list.map((b) => b.def.id)).toEqual([biz]);
+    expect(list[0].issues.filter((i) => i.severity !== "tip")).toEqual([]);
   });
 });

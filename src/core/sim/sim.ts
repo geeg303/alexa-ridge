@@ -281,6 +281,7 @@ export class Sim {
       for (const k of NEEDS) if (k !== "fun" && k !== "shopping") g.needs[k] = clamp(this.rng.range(80, 100));
       g.runs = 0;
       g.avoid = [];
+      g.tallied = [];
       g.act = { k: "idle", until: ticksAt(this.rng.range(eco.day.open, eco.day.open + 90)) };
       if (g.stay.nightsLeft <= 0) {
         // last day: free the room, ski the morning, leave after checkout
@@ -419,7 +420,9 @@ export class Sim {
     g.thoughts.push({ t, text, mood });
     if (g.thoughts.length > 6) g.thoughts.shift();
     if (satDelta) g.sat = clamp(g.sat + satDelta);
-    if (tally) {
+    if (tally && !(g.tallied ??= []).includes(tally)) {
+      // counted once per guest per day: the panels show how many guests felt this, not how often they said it
+      g.tallied.push(tally);
       const book = mood < 0 ? this.state.today.complaints : this.state.today.praise;
       book[tally] = (book[tally] ?? 0) + 1;
     }
@@ -492,22 +495,22 @@ export class Sim {
       case "walk": {
         const gr = this.graph();
         const f = this.fieldFor(a.goal, c);
-        if (!f || g.node < 0 || !isFinite(f.dist[g.node])) {
+        if (!f || g.node < 0 || !isFinite(f.dist(g.node))) {
           this.think(g, `Can't find a way to ${a.label}`, -1, "can't get there", -5);
           g.avoid.push(a.goal);
           g.act = { k: "idle", until: this.state.tick + 2 };
           return;
         }
         let budget = gd.walkSpeed * eco.tickSeconds;
-        while (budget > 0 && f.next[g.node] >= 0) {
-          const nx = f.next[g.node];
-          budget -= (f.dist[g.node] - f.dist[nx]) || 1;
+        let nx: number;
+        while (budget > 0 && (nx = f.next(g.node)) >= 0) {
+          budget -= f.dist(g.node) - f.dist(nx) || 1;
           g.node = nx;
         }
         g.x = gr.x[g.node] + 0.5;
         g.z = gr.y[g.node] + 0.5;
         g.level = gr.level[g.node];
-        if (f.next[g.node] < 0) this.arrive(g, c, a.then, minute);
+        if (f.next(g.node) < 0) this.arrive(g, c, a.then, minute);
         return;
       }
       case "mwalk": {
@@ -702,7 +705,7 @@ export class Sim {
     }
     const busy = this.state.using[placeId] ?? 0;
     if (busy >= p.capacity) {
-      this.think(g, `${p.name} is packed`, -1, "crowded", -3);
+      this.thinkOnce(g, `${p.name} is packed`, "crowded", -3);
       g.avoid.push(placeId);
       g.act = { k: "idle", until: this.state.tick + 2 };
       return;
@@ -864,7 +867,7 @@ export class Sim {
     if (sn.surface === "powder" && r < 0.5) this.think(g, `Fresh powder on ${name}!`, 1, "powder", 4);
     else if (sn.surface === "icy" && r < 0.4) this.think(g, `${name} is icy`, -1, "icy runs", -3);
     else if (sn.surface === "slush" && r < 0.3) this.think(g, `Slushy snow on ${name}`, -1, "slushy snow", -1);
-    else if (sn.surface === "groomed" && r < 0.08) this.think(g, `Perfect corduroy on ${name}`, 1, "grooming", 1);
+    else if (sn.surface === "groomed" && r < 0.012) this.thinkOnce(g, `Perfect corduroy on ${name}`, "grooming", 1, 1);
   }
 
   /** End of day: fold the day into the season's totals; bank warnings. */
@@ -1006,7 +1009,8 @@ export class Sim {
     if (!opts.length) {
       // wander or loiter; day visitors with nothing to do go home early
       if (!lodger && !skiing && minute > eco.day.open + 120 && this.rng.chance(0.08)) {
-        this.think(g, "Nothing to do here", -1, "nothing to do", -4);
+        if (minute >= eco.day.liftsClose - 20) this.think(g, "Good day. Heading home", 0);
+        else this.think(g, "Nothing to do here", -1, "nothing to do", -4);
         return this.go(g, `n|${c.exit}`, "the car park", { k: "leave" });
       }
       g.act = { k: "idle", until: this.state.tick + Math.round((this.rng.range(3, 10) * 60) / eco.tickSeconds) };
@@ -1029,7 +1033,7 @@ export class Sim {
       if (!p.services.includes(svc) || !this.open(p, minute) || g.avoid.includes(p.id) || !p.goals[svc]?.length) continue;
       if (!p.public && !(g.stay.kind === "lodging" && g.stay.place === p.id)) continue;
       const f = this.fieldFor(`s|${p.id}|${svc}`, c);
-      const d = g.node >= 0 ? f.dist[g.node] : Infinity;
+      const d = f.dist(g.node);
       if (!isFinite(d)) continue;
       const mult = (0.6 + 0.5 * (p.quality / 100)) * Math.max(0.4, 1 - d / 500);
       if (!best || mult > best.mult) best = { p, mult };

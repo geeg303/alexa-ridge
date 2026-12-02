@@ -1,11 +1,11 @@
 // A small working resort on the default map (used by the M6 browser test, importable through Vite, and by unit tests):
 // café + hotel on the first starter lot, rental + ticket office on the second, a quad chair with three runs signed
 // green / blue / black, and a magic carpet for beginners. No test-framework imports here.
-import { planPlaceBlueprint, STARTERS } from "../src/core/blueprints";
-import type { History } from "../src/core/commands";
-import { planLift } from "../src/core/lifts";
-import { planTrail, planTrailSettings, type P2 } from "../src/core/trails";
-import type { World } from "../src/core/world";
+import { planPlaceBlueprint, STARTERS } from "../core/blueprints";
+import type { History } from "../core/commands";
+import { planLift } from "../core/lifts";
+import { planTrail, planTrailSettings, type P2 } from "../core/trails";
+import type { World } from "../core/world";
 
 export function buildDemoResort(w: World, h: History, opts: { lifts?: boolean } = {}): { lx: number; errors: string[] } {
   const errors: string[] = [];

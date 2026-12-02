@@ -236,14 +236,42 @@ export function nearestWalkable(g: NavGraph, level: number, x: number, y: number
 }
 
 /** A flow field toward a set of goal nodes: each node's next step and its remaining cost. */
+/** A flow field toward a set of goals, stored compactly (2 bytes a node) so a few hundred fit in memory:
+ *  the remaining cost to the nearest goal in quarter units, 65535 = unreachable. The next step is the neighbour
+ *  that's closer to the goal (computed on demand). */
 export interface Field {
-  next: Int32Array; // -1 = goal or unreachable
-  dist: Float32Array; // Infinity = unreachable
+  d: Uint16Array;
+  /** remaining cost to the goal (Infinity = unreachable) */
+  dist(node: number): number;
+  /** the next node toward the goal; -1 at a goal or when unreachable */
+  next(node: number): number;
+}
+const FIELD_SCALE = 4,
+  FIELD_NONE = 65535;
+function packField(g: NavGraph, dist: Float32Array): Field {
+  const d = new Uint16Array(dist.length);
+  for (let i = 0; i < dist.length; i++) d[i] = isFinite(dist[i]) ? Math.min(FIELD_NONE - 1, Math.round(dist[i] * FIELD_SCALE)) : FIELD_NONE;
+  return {
+    d,
+    dist: (n) => (n < 0 || d[n] === FIELD_NONE ? Infinity : d[n] / FIELD_SCALE),
+    next: (n) => {
+      if (n < 0 || d[n] === FIELD_NONE || d[n] === 0) return -1;
+      // the neighbour that minimises (its distance + the step to it): the downhill direction of the field
+      let best = -1,
+        bv = d[n];
+      for (let e = g.start[n]; e < g.start[n + 1]; e++) {
+        const v = g.adj[e];
+        if (d[v] === FIELD_NONE) continue;
+        const via = d[v] + Math.round(g.cost[e] * FIELD_SCALE) * 0.999;
+        if (d[v] < d[n] && (best < 0 || via < bv)) (best = v), (bv = via);
+      }
+      return best;
+    },
+  };
 }
 
 export function flowField(g: NavGraph, goals: number[]): Field {
   const dist = new Float32Array(g.count).fill(Infinity);
-  const next = new Int32Array(g.count).fill(-1);
   // binary heap of [dist, node]
   const hd: number[] = [],
     hn: number[] = [];
@@ -299,37 +327,37 @@ export function flowField(g: NavGraph, goals: number[]): Field {
       const nd = Math.fround(d0 + g.cost[e]); // dist is Float32: compare in float32 or nodes get skipped as stale
       if (nd < dist[v]) {
         dist[v] = nd;
-        next[v] = u;
         push(nd, v);
       }
     }
   }
-  return { next, dist };
+  return packField(g, dist);
 }
 
 /** Caches the graph and fields per world nav version. */
 export class Nav {
   private g: NavGraph | null = null;
   private fields = new Map<string, Field>();
-  private order: string[] = [];
-  constructor(private world: World, private max = 160) {}
+  constructor(private world: World, private max = 256) {}
   graph(): NavGraph {
     if (!this.g || this.g.version !== this.world.navVersion) {
       this.g = buildNav(this.world);
       this.fields.clear();
-      this.order = [];
     }
     return this.g;
   }
   field(key: string, goals: () => number[]): Field {
     const g = this.graph();
     let f = this.fields.get(key);
-    if (!f) {
-      f = flowField(g, goals());
+    if (f) {
+      // least recently used order: re-insert on use
+      this.fields.delete(key);
       this.fields.set(key, f);
-      this.order.push(key);
-      if (this.order.length > this.max) this.fields.delete(this.order.shift()!);
+      return f;
     }
+    f = flowField(g, goals());
+    this.fields.set(key, f);
+    if (this.fields.size > this.max) this.fields.delete(this.fields.keys().next().value!);
     return f;
   }
 }

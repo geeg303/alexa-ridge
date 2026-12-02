@@ -1,5 +1,18 @@
 # Changelog
 
+## M8: Polish: sound, tutorial, balancing, content, performance (tag `m8`)
+- **Tutorial:** a 14-step guide starts on a brand-new game. Each step checks what you actually did (selected your lot, drew a room, added a door and a window, placed a building, found the Businesses tab, went to the mountain, built a lift, painted a trail, started the clock, opened the Resort panel) and moves on by itself, with a pulsing ring around the button to press. Skip it any time; restart it from **?** (Help) at the top, which also lists every control.
+- **Sound,** all made live in the browser (no recordings): effects for building, placing, selling, undo, lifts, trails, money coming in, alerts and the season's end; ambience that follows the camera and the weather (wind that picks up in storms and on the mountain, a hush when it snows, village chatter that grows with the crowd, the hum and clank of nearby running lifts); and a quiet music bed of slow chords that turns darker in storms. The 🔊 button at the top has volume, effects, ambience and music sliders and a mute switch; your settings are remembered.
+- **New content:** 40 new objects (258 in all), 9 new doors and windows (21), 8 new wall coverings and 8 new floor coverings (32 of each), and 2 new furnished starter buildings: the **Alpenglow Spa** and **Summit Outfitters** (12 in all). Every one is detected as a working business with no problems.
+- **Balancing:** lifts cost 4× more to run and buildings about 3× more in upkeep, so costs matter next to ticket income. Complaints and praise now count once per guest per day, so the Resort panel shows how many guests felt something. Guests who leave after the lifts close no longer count as "nothing to do". Corduroy praise is rarer. A small starter resort now sits around 3 stars, with its café too small as the top complaint.
+- **Performance pass** (DESIGN goal: 60 fps for about 30 built lots and 500 guests). A reference scene with 30 furnished buildings, three lifts and about 530 guests is built by the new performance test, or by opening the game with `?bench=1`.
+  - In village view, furniture and wall detail inside roofed buildings (which you can't see) is no longer drawn: the reference scene went from 1.16 million to about 710 thousand triangles, in about 115 draw calls.
+  - Walking routes are stored in a quarter of the memory, so many more stay cached: with 30 buildings the simulation dropped from about 5.4 ms to 1.3 ms per tick.
+  - The game's own work per frame is about 2.5 ms in village view (the 60 fps budget is 16.7 ms); the rest is the graphics card.
+- **F3** shows frame stats (fps, ms per frame, draw calls, triangles, guests). **1, 2, 3, 4** set the speed (4 = fast-forward).
+- The top bar fits at 1440 px in every mode (the title steps aside in lot view on narrower screens); a browser test checks it.
+- Tests: 162 unit tests and 10 browser tests (new: the tutorial started from Help, the help card, sound controls, frame stats and speed keys, the new starters detected as a spa and a shop, the reference scene's frame budget, and the top bar fitting in every mode).
+
 ## M7: Weather, seasons, breakdowns, avalanche control, reports, overlays (tag `m7`)
 - **Fast-forward** (⏩ in the clock bar): a whole day in a couple of seconds, a season in a few minutes.
 - **Seasons:** a season runs 120 days from December 1. The date, the season number and the weather sit in the clock bar. When it ends you get a **Season Report Card** (profit, guests, pass holders, star rating start → end, best and worst day, powder days, storms, snowfall, breakdowns, avalanche closures, top complaints and praise) and the game pauses until you start the next season.
