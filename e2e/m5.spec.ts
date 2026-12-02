@@ -92,6 +92,14 @@ test("a chairlift and three rated trails in Mountain view", async ({ page }) => 
   await expect(page.getByTestId("network-ok")).toBeVisible();
   await expect(page.getByTestId("network-panel")).toContainText("1 lifts");
   await shot(page, "m5-mountain");
+  if (process.env.SHOTS) {
+    // close-up of the top station for the release notes
+    await page.evaluate(() => { const g = (window as any).__alexa.game; g.rig.setYaw(0.6); g.rig.pitch = 0.45; g.rig.focus(128, -530, 75); });
+    await page.waitForTimeout(800);
+    await shot(page, "m5-chairlift");
+    await page.evaluate(() => { const g = (window as any).__alexa.game; g.rig.setYaw(0); g.rig.pitch = 0.5; g.rig.focus(128, -175, 720); });
+    await settle(page);
+  }
 
   // a trail's settings: re-sign it (warns if signed easier than it skis), snowmaking costs money, undo
   await page.getByTestId("mpanel-trails").click();

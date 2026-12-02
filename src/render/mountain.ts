@@ -137,7 +137,7 @@ export function buildTrail(mb: MeshBuilder, world: World, t: Pick<Trail, "points
   const half = t.width / 2;
   const base = col(opts.ghost ?? (t.glade ? "#e6ede8" : "#f2f5f9"));
   const cord = col(opts.ghost ?? "#e2e8f0");
-  const edge = col(opts.ghost ?? (rating.id === "green" ? "#4bb36a" : rating.id === "blue" ? "#3b82d6" : "#2a2a2e"));
+  const edge = col(opts.ghost ?? (rating.id === "green" ? "#4bb36a" : rating.id === "blue" ? "#3b82d6" : "#3a3a40"));
   const ew = Math.min(1.4, t.width * 0.12);
   // a smooth perpendicular at every sample (from its neighbours), so the ribbon never twists at a bend
   const N = S.map((_, i) => {
@@ -164,8 +164,8 @@ export function buildTrail(mb: MeshBuilder, world: World, t: Pick<Trail, "points
       // corduroy: alternating lanes along the trail
       const lanes = Math.max(2, Math.round((t.width - 2 * ew) / 2));
       const w = (t.width - 2 * ew) / lanes;
-      for (let k = 0; k < lanes; k++) strip(-half + ew + k * w, -half + ew + (k + 1) * w, k % 2 ? cord : base, 0.08);
-    } else strip(-half + ew, half - ew, base, 0.08);
+      for (let k = 0; k < lanes; k++) strip(-half + ew + k * w, -half + ew + (k + 1) * w, k % 2 ? cord : base, 0.2);
+    } else strip(-half + ew, half - ew, base, 0.2);
   }
   if (opts.ghost) return;
   // trail sign at the top: post + board with the rating symbol

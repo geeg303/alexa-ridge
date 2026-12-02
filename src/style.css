@@ -181,6 +181,7 @@ div.card:hover { background: #fff; border-color: var(--gold); }
 .mtnrow { display: flex; align-items: center; gap: 6px; text-align: left; }
 .mtnrow .nm { flex: 1; }
 .mtnrow.on { background: #2b6cb0; color: #fff; }
+.mtnrow.on .muted { color: #dbe7f6; }
 .mtndetail { flex: 1; min-width: 0; font-size: 13px; }
 .mtndetail h3 { margin: 0 0 4px; display: flex; gap: 8px; align-items: center; font-size: 15px; }
 .mtndetail .rename { font: 600 15px system-ui; border: 1px solid transparent; background: transparent; padding: 1px 4px; border-radius: 4px; width: 14em; }
