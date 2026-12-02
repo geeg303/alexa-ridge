@@ -12,7 +12,8 @@ import type { Lift } from "./lifts";
 import type { GP } from "./types";
 
 export const VILLAGE_SIZE = 256;
-export const START_MONEY = 250_000;
+export const START_MONEY = 10_000_000; // sandbox-sized: build whatever you like (was 250,000 before save v4)
+export const OLD_START_MONEY = 250_000;
 /** Id of the virtual "village commons" lot: the public land between lots (streets, squares). */
 export const COMMONS = 0;
 

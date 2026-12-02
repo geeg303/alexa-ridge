@@ -4,11 +4,11 @@ import type { PlacedObject } from "./objects";
 import type { Roof } from "./roofs";
 import type { Stair } from "./stairs";
 import type { Opening, Wall } from "./walls";
-import { World, type BizSettings } from "./world";
+import { OLD_START_MONEY, START_MONEY, World, type BizSettings } from "./world";
 import type { Trail } from "./trails";
 import type { Lift } from "./lifts";
 
-export const SAVE_VERSION = 3; // v2 adds paths and business settings; v3 trails and lifts
+export const SAVE_VERSION = 4; // v2 adds paths and business settings; v3 trails and lifts; v4 the $10M starting budget
 export const SAVE_TAG = "alexa-ridge";
 
 export interface SaveFile {
@@ -99,6 +99,8 @@ export function loadWorld(data: unknown, cat?: Catalog): LoadResult {
     }
   };
   world.money = s.money;
+  // games started before the budget went up to $10M get the difference, so older saves can build big too
+  if ((s.version ?? 1) < 4) world.money += START_MONEY - OLD_START_MONEY;
   world.nextId = s.nextId;
   for (const l of s.lots ?? []) {
     const lot = world.lot(l.id);

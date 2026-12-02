@@ -230,5 +230,8 @@ describe("saves", () => {
     delete v2.trails;
     delete v2.lifts;
     expect(loadWorld(v2).world.trails.size).toBe(0);
+    // older saves get the bigger starting budget's difference; new ones don't
+    expect(loadWorld(v2).world.money).toBe(json.money + 9_750_000);
+    expect(world.money).toBe(json.money);
   });
 });
