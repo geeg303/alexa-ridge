@@ -69,7 +69,8 @@ test("a snowy day, overlays, conditions, operations and the season report", asyn
     sim.state.season.day = sim.state.season.length - 1;
     sim.runDays(2);
   });
-  await page.getByTestId("sim-1x").click();
+  // un-pause (via the game: the report can already be covering the buttons once the UI refreshes)
+  await page.evaluate(() => (window as any).__alexa.game.setSpeed(1));
   await expect(page.getByTestId("season-report")).toBeVisible({ timeout: 20_000 });
   await expect.poll(() => page.evaluate(() => (window as any).__alexa.game.sim.state.speed)).toBe(0); // the report pauses the game
   await page.waitForTimeout(800); // pop-in animation
