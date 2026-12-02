@@ -4,9 +4,9 @@ import type { PlacedObject } from "./objects";
 import type { Roof } from "./roofs";
 import type { Stair } from "./stairs";
 import type { Opening, Wall } from "./walls";
-import { World } from "./world";
+import { World, type BizSettings } from "./world";
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2; // v2 adds paths and business settings
 export const SAVE_TAG = "alexa-ridge";
 
 export interface SaveFile {
@@ -26,6 +26,8 @@ export interface SaveFile {
   objects: PlacedObject[];
   roomTypes: [string, string][];
   terrain: { heights: [number, number][]; ground: [number, number][] };
+  paths?: [number, string][];
+  biz?: [string, BizSettings][];
 }
 
 const baseTerrain = new Map<number, World>();
@@ -63,6 +65,8 @@ export function serializeWorld(world: World, name?: string): SaveFile {
     objects: byKey(world.objects).map((o) => ({ ...o })),
     roomTypes: [...world.roomTypes.entries()].sort((p, q) => (p[0] < q[0] ? -1 : 1)),
     terrain: { heights, ground },
+    paths: [...world.paths.entries()].sort((p, q) => p[0] - q[0]),
+    biz: [...world.biz.entries()].sort((p, q) => (p[0] < q[0] ? -1 : 1)).map(([k, v]) => [k, { ...v, staff: { ...v.staff } }]),
   };
 }
 
@@ -106,6 +110,9 @@ export function loadWorld(data: unknown, cat?: Catalog): LoadResult {
   for (const [k, v] of s.roomTypes ?? []) if (c.roomTypes.some((t) => t.id === v)) world.roomTypes.set(k, v);
   for (const [i, v] of s.terrain?.heights ?? []) world.terrain.heights[i] = v;
   for (const [i, v] of s.terrain?.ground ?? []) world.terrain.ground[i] = v;
+  const pathIds = new Set(c.paths.map((p) => p.id));
+  for (const [i, id] of s.paths ?? []) if (pathIds.has(id)) world.paths.set(i, id);
+  for (const [k, v] of s.biz ?? []) world.biz.set(k, { ...v, staff: { ...v.staff } });
   return { world, warnings };
 }
 

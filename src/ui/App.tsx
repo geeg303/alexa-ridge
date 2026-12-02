@@ -5,6 +5,7 @@ import { MAX_LEVEL, MIN_LEVEL } from "../core/types";
 import type { Game, ToolId, UIState } from "../game/engine";
 import { levelName, money } from "../game/engine";
 import { BuyPanel, BlueprintPanel, RoomsPanel, GameMenu, NameBox, PANELS } from "./panels";
+import { BusinessPanel, VillageBar } from "./business";
 
 function useGame(game: Game): UIState {
   const [s, setS] = useState(game.state);
@@ -109,6 +110,7 @@ export function App({ game }: { game: Game }) {
       )}
 
       {s.mode === "lot" && lot?.owned && <BuildPanel game={game} s={s} />}
+      {s.mode === "village" && <VillageBar game={game} s={s} />}
 
       {s.preview && (
         <div class={"preview" + (s.preview.bad ? " bad" : "")} style={{ left: `${s.preview.x + 16}px`, top: `${s.preview.y + 14}px` }} data-testid="preview">
@@ -190,6 +192,7 @@ function BuildPanel({ game, s }: { game: Game; s: UIState }) {
       {s.panel === "buy" && <BuyPanel game={game} s={s} />}
       {s.panel === "blueprints" && <BlueprintPanel game={game} s={s} />}
       {s.panel === "rooms" && <RoomsPanel game={game} s={s} />}
+      {s.panel === "business" && <BusinessPanel game={game} s={s} />}
     </div>
   );
 }

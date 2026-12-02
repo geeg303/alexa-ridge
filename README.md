@@ -23,8 +23,11 @@ Then open the address it prints (http://localhost:5173). Press Ctrl+C in PowerSh
 
 ### Controls
 - **Camera:** right-drag to orbit; middle-drag or WASD/arrow keys to pan; mouse wheel to zoom; Q and E rotate 90°.
-- **Village view:** click a lot to select it. Gold outlines are yours and white ones are for sale. "Build on this lot" (or Tab) enters lot edit.
-- **Lot edit, bottom panel** (four tabs: Build, Buy, Blueprints, Room types). In **Build**:
+- **Village view:** click a lot to select it. Gold outlines are yours and white ones are for sale. "Build on this lot" (or Tab) enters lot edit. The bottom bar has:
+  - **Paths & roads:** pick a path type and width, then drag on the ground (one corner per drag). "Remove path" refunds.
+  - **Outdoor:** rinks, tubing lanes, terrain-park features, trees and benches, placed on the land between lots or on your own. R turns them; "Sell outdoor things" removes them.
+  - **Businesses:** every business in the village (see below).
+- **Lot edit, bottom panel** (five tabs: Build, Buy, Blueprints, Room types, Businesses). In **Build**:
   - **Rooms:** drag a rectangle to get 4 walls plus a floor.
   - **Walls:** drag; runs snap straight or to 45°.
   - **Floors:** drag to paint, or tick "Fill whole room".
@@ -38,6 +41,7 @@ Then open the address it prints (http://localhost:5173). Press Ctrl+C in PowerSh
 - **Buy:** pick an item (filter by room or by type at the top), then click to place it; R turns it. Wall items hang on the wall you point at; lamps, registers and vases go on tables and counters. **Move** picks things up (free), **Sell** sells them, Ctrl+click copies anything you've placed.
 - **Blueprints:** 10 ready-made, furnished buildings. Pick one, click an empty spot on your lot, R turns it. **Save a building** lets you drag a box around your own building to reuse it.
 - **Room types:** each room is labelled from what's in it (a bed makes a guest room). The tab lists your rooms, what each one still needs, and lets you choose a type.
+- **Businesses:** buildings become businesses from their rooms (lobby + 4 guest rooms = hotel, kitchen + dining room + register = restaurant, and so on; the empty tab lists every type). Each gets a label over it: ✓ ready, ⚠ warning, ⛔ problem. Click a label or a row for its quality, problems, price, opening hours and staff.
 - **Game menu** (top right): Save, Load, Export to a file, Import from a file, New game. The game also autosaves as you build and picks up where you left off.
 - **Levels:** the ▲/▼ buttons at the top (or Page Up/Page Down) change floors. The Foundation setting is in the Rooms panel.
 - **Ctrl+Z / Ctrl+Y** undo and redo. **C** cycles the wall view (Walls up, Cutaway, Walls down). **Esc** cancels the current tool; Esc again or the Village button goes back.

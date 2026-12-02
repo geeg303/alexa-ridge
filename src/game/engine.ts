@@ -10,7 +10,7 @@ import { planBuyLot, planFloorFillRoom, planFloorRect, planOpening, planRoom, pl
 import { detectRooms } from "../core/rooms";
 import { stairTiles, type Dir } from "../core/stairs";
 import type { Lot } from "../core/terrain";
-import { MAX_LEVEL, MIN_LEVEL, type GP, type Quarter } from "../core/types";
+import { LEVEL_HEIGHT, MAX_LEVEL, MIN_LEVEL, type GP, type Quarter } from "../core/types";
 import { floorKey, parseFloorKey, parseWallKey, snapRun, wallKey, type Side } from "../core/walls";
 import { levelBase, World } from "../core/world";
 import { CameraRig } from "../render/camera";
@@ -27,12 +27,18 @@ import { serializeWorld } from "../core/save";
 import { buildObjectModel } from "../render/objectModel";
 import { objectPose } from "../render/objectsView";
 import { saves, userBlueprints } from "./storage";
+import { issueCounts, planBizSettings, villageBusinesses, type Business } from "../core/businesses";
+import { planPaths, tileRun } from "../core/paths";
+import { buildPathMesh } from "../render/paths";
+import { buildLotObjects } from "../render/objectsView";
+import { COMMONS, type BizSettings } from "../core/world";
 
 export type Mode = "village" | "lot";
 export type ToolId =
   | "select" | "wall" | "room" | "floor" | "paint" | "door" | "window" | "stairs" | "roof" | "terrain" | "sell" | "eyedropper"
-  | "buy" | "hand" | "blueprint" | "capture";
-export type Panel = "build" | "buy" | "blueprints" | "rooms";
+  | "buy" | "hand" | "blueprint" | "capture" | "path";
+export type Panel = "build" | "buy" | "blueprints" | "rooms" | "business";
+export type VillagePanel = "lots" | "paths" | "outdoor" | "business";
 
 export interface RoomRow {
   id: string;
@@ -80,6 +86,10 @@ export interface UIState {
   savedAt: string | null; // last manual save
   autosavedAt: string | null;
   naming: { suggestion: string; size: string } | null; // "name this blueprint" box
+  villagePanel: VillagePanel;
+  pathWidth: number;
+  businesses: Business[]; // on the active lot (lot mode) or the whole village
+  bizFocus: string | null; // business key highlighted in the panel
 }
 
 const DEFAULT_ITEM: Record<ToolId, string | null> = {
@@ -99,6 +109,7 @@ const DEFAULT_ITEM: Record<ToolId, string | null> = {
   hand: null,
   blueprint: null,
   capture: null,
+  path: "path-cobble",
 };
 
 export const money = (n: number) => (n < 0 ? "-" : "") + "$" + Math.abs(Math.round(n)).toLocaleString("en-US");
@@ -136,6 +147,9 @@ export class Game {
   private labels: { el: HTMLDivElement; x: number; y: number; z: number }[] = [];
   private autosaveTimer = 0;
   private draft: Blueprint | null = null;
+  private pathMesh: THREE.Mesh | null = null;
+  private bizLabels: { el: HTMLDivElement; x: number; z: number; lotId: number; top: number | null }[] = [];
+  private bizTimer = 0;
   state: UIState;
 
   constructor(readonly canvas: HTMLCanvasElement, world?: World) {
@@ -189,20 +203,27 @@ export class Game {
       savedAt: saves.get("slot")?.savedAt ?? null,
       autosavedAt: null,
       naming: null,
+      villagePanel: "lots",
+      pathWidth: 2,
+      businesses: [],
+      bizFocus: null,
     };
     this.setupScene();
     this.world.onChange((kinds, lots) => {
       if (kinds.has("terrain")) updateTerrainMesh(this.terrainMesh, this.world);
+      if (kinds.has("paths") || kinds.has("terrain")) this.rebuildPaths();
       for (const id of lots) this.rebuildLot(id);
       this.refreshLotLines();
       this.syncState();
       this.refreshRooms();
+      this.scheduleBusinesses();
       this.scheduleAutosave();
     });
     this.bindInput();
     this.resize();
     window.addEventListener("resize", () => this.resize());
     this.renderer.setAnimationLoop(() => this.frame());
+    this.refreshBusinesses();
   }
 
   // ------------------------------------------------------------------ store
@@ -239,7 +260,15 @@ export class Game {
     if (tool !== "hand") this.dropHeld();
     this.clearPlan();
     const panel: Panel =
-      tool === "buy" || tool === "hand" ? "buy" : tool === "blueprint" || tool === "capture" ? "blueprints" : tool === "select" || tool === "sell" || tool === "eyedropper" ? this.state.panel : "build";
+      this.state.mode === "village"
+        ? this.state.panel
+        : tool === "buy" || tool === "hand"
+          ? "buy"
+          : tool === "blueprint" || tool === "capture"
+            ? "blueprints"
+            : tool === "select" || tool === "sell" || tool === "eyedropper"
+              ? this.state.panel
+              : "build";
     this.set({ tool, item: item !== undefined ? item : DEFAULT_ITEM[tool], panel });
   }
   setItem(item: string | null): void {
@@ -248,6 +277,7 @@ export class Game {
   /** Bottom panel: Build tools, Buy catalog, Blueprints, Rooms. */
   setPanel(panel: Panel): void {
     const tool: ToolId = panel === "build" ? "room" : panel === "buy" ? "buy" : panel === "blueprints" ? "blueprint" : "select";
+    if (panel === "business") this.refreshBusinesses();
     this.dropHeld();
     this.clearPlan();
     this.set({ panel, tool, item: DEFAULT_ITEM[tool] });
@@ -369,6 +399,7 @@ export class Game {
     this.refreshLotLines();
     this.syncState();
     this.refreshRooms();
+    this.refreshBusinesses();
   }
   exitToVillage(): void {
     const id = this.state.lotId;
@@ -388,6 +419,8 @@ export class Game {
     if (id) this.rebuildLot(id);
     this.refreshLotLines();
     this.refreshRooms();
+    this.set({ villagePanel: "lots", bizFocus: null });
+    this.refreshBusinesses();
   }
   autoRoof(): void {
     const lot = this.activeLot();
@@ -451,6 +484,8 @@ export class Game {
     s.add(this.lotLines, this.lotFill, this.ghost);
     this.refreshLotLines();
     for (const l of this.world.lots) this.rebuildLot(l.id);
+    this.rebuildLot(COMMONS);
+    this.rebuildPaths();
   }
 
   private resize(): void {
@@ -471,6 +506,20 @@ export class Game {
       this.lotMeshes.delete(id);
     }
     const active = this.state?.mode === "lot" && this.state.lotId === id;
+    if (id === COMMONS) {
+      // public land: outdoor objects that aren't on any lot
+      const mb = new MeshBuilder();
+      const hidden = this.state?.held ? new Set([this.state.held]) : new Set<string>();
+      for (const o of this.world.objects.values()) if (this.world.lotAtTile(o.x, o.y)) hidden.add(o.id);
+      buildLotObjects(mb, this.world, lot, (l) => l === 0, hidden);
+      if (mb.empty) return;
+      const m = new THREE.Mesh(mb.geometry(), this.lotMat);
+      m.castShadow = m.receiveShadow = true;
+      m.name = "commons";
+      this.scene.add(m);
+      this.lotMeshes.set(id, m);
+      return;
+    }
     const geo = buildLotMesh(this.world, lot, {
       view: active ? this.state.wallView : "up",
       camDir: this.rig.forwardXZ(),
@@ -485,6 +534,70 @@ export class Game {
     m.name = `lot-${id}`;
     this.scene.add(m);
     this.lotMeshes.set(id, m);
+  }
+
+  private rebuildPaths(): void {
+    if (this.pathMesh) {
+      this.scene.remove(this.pathMesh);
+      this.pathMesh.geometry.dispose();
+      this.pathMesh = null;
+    }
+    const mb = new MeshBuilder();
+    buildPathMesh(mb, this.world);
+    if (mb.empty) return;
+    this.pathMesh = new THREE.Mesh(mb.geometry(), this.lotMat);
+    this.pathMesh.receiveShadow = true;
+    this.pathMesh.name = "paths";
+    this.scene.add(this.pathMesh);
+  }
+
+  // ------------------------------------------------------------------ businesses: list + labels
+  private scheduleBusinesses(): void {
+    clearTimeout(this.bizTimer);
+    this.bizTimer = window.setTimeout(() => this.refreshBusinesses(), 120);
+  }
+  refreshBusinesses(): void {
+    if (!this.state) return;
+    const lotMode = this.state.mode === "lot" && this.state.lotId !== null;
+    const v = villageBusinesses(this.world, lotMode ? this.state.lotId! : undefined);
+    this.set({ businesses: v.businesses });
+    for (const l of this.bizLabels) l.el.remove();
+    this.bizLabels = [];
+    for (const b of v.businesses) {
+      const lot = this.world.lot(b.at.lotId) ?? this.world.commons;
+      const n = issueCounts(b.issues);
+      const el = document.createElement("div");
+      el.className = "biz-label" + (n.error ? " error" : n.warn ? " warn" : " ok");
+      el.dataset.testid = "biz-label";
+      el.dataset.biz = b.def.id;
+      const badge = n.error ? `<b class="badge error">⛔ ${n.error}</b>` : n.warn ? `<b class="badge warn">⚠ ${n.warn}</b>` : `<b class="badge ok">✓</b>`;
+      el.innerHTML = `<span class="ic">${b.def.icon}</span> ${escapeHtml(b.def.name)}${b.tier ? ` <i>${escapeHtml(b.tier)}</i>` : ""} ${badge}`;
+      el.title = [b.name, ...b.issues.map((i) => `${i.severity === "error" ? "⛔" : i.severity === "warn" ? "⚠" : "💡"} ${i.text}`)].join("\n");
+      el.onclick = () => this.focusBusiness(b.key);
+      this.labelBox.appendChild(el);
+      this.bizLabels.push({ el, x: b.at.x, z: b.at.y, lotId: lot.id, top: b.building ? b.at.level : null });
+    }
+  }
+  /** Open the Businesses panel on one business. */
+  focusBusiness(key: string): void {
+    const b = this.state.businesses.find((x) => x.key === key);
+    if (!b) return;
+    if (this.state.mode === "lot") this.set({ panel: "business", tool: "select", item: null, bizFocus: key });
+    else this.set({ villagePanel: "business", tool: "select", item: null, bizFocus: key });
+  }
+  setBizSettings(key: string, change: Partial<BizSettings>): void {
+    const b = this.state.businesses.find((x) => x.key === key);
+    if (!b) return;
+    const p = planBizSettings(this.world, b, change);
+    if (p.cmd) this.exec(p.cmd);
+  }
+  setVillagePanel(panel: VillagePanel): void {
+    this.clearPlan();
+    const tool: ToolId = panel === "paths" ? "path" : panel === "outdoor" ? "buy" : "select";
+    this.set({ villagePanel: panel, tool, item: panel === "paths" ? this.state.item?.startsWith("path-") ? this.state.item : "path-cobble" : panel === "outdoor" ? null : null });
+  }
+  setPathWidth(n: number): void {
+    this.set({ pathWidth: Math.max(1, Math.min(4, n)) });
   }
 
   /** In the basement, hide the ground so you can see down into the dig. */
@@ -645,6 +758,22 @@ export class Game {
     });
   }
   private placeLabels(): void {
+    const r0 = this.canvas.getBoundingClientRect();
+    const v0 = new THREE.Vector3();
+    for (const l of this.bizLabels) {
+      // buildings: just above the highest storey you can see (in lot view, the level you're on); amenities: above the ground
+      let y: number;
+      if (l.top !== null) {
+        const lot = this.world.lot(l.lotId)!;
+        const lv = this.state.mode === "lot" && this.state.wallView !== "up" ? Math.min(l.top, this.state.level) : l.top;
+        y = levelBase(lot, lv) + LEVEL_HEIGHT + (lv === l.top ? 2.2 : 0.6);
+      } else y = this.world.terrain.heightAt(l.x, l.z) + 2.6;
+      v0.set(l.x, y, l.z).project(this.rig.camera);
+      const off = v0.z > 1 || Math.abs(v0.x) > 1.05 || Math.abs(v0.y) > 1.05;
+      l.el.style.display = off ? "none" : "";
+      const sy = Math.max(r0.top + 72, r0.top + ((1 - v0.y) / 2) * r0.height); // never under the top bar
+      l.el.style.transform = `translate(${r0.left + ((v0.x + 1) / 2) * r0.width}px, ${sy}px) translate(-50%, -100%)`;
+    }
     if (!this.labels.length) return;
     const show = this.state.mode === "lot" ? "" : "none";
     const r = this.canvas.getBoundingClientRect();
@@ -740,6 +869,14 @@ export class Game {
       let start: GP | null = null,
         startTile: GP | null = null,
         startF: THREE.Vector3 | null = null;
+      if (!lot && e.button === 0 && this.state.mode === "village") {
+        const p = this.pickTerrain(e);
+        if (p) {
+          start = { x: Math.round(p.x), y: Math.round(p.z) };
+          startTile = { x: Math.floor(p.x), y: Math.floor(p.z) };
+          startF = p.clone();
+        }
+      }
       if (lot && e.button === 0) {
         const p = this.state.tool === "terrain" ? this.pickTerrain(e) : this.rayPlane(e, this.base(lot));
         if (p) {
@@ -817,6 +954,7 @@ export class Game {
           this.dropHeld();
           this.clearPlan();
         } else if (this.state.mode === "lot" && this.state.tool === "select") this.exitToVillage();
+        else if (this.state.mode === "village") this.setVillagePanel("lots");
         else this.setTool("select");
       } else if (k === "tab") {
         e.preventDefault();
@@ -840,7 +978,7 @@ export class Game {
   private showPlan(plan: Plan | null, e: Ptr, extra: (bad: boolean) => void = () => {}): void {
     this.plan = plan;
     this.ghost.clear();
-    const lot = this.activeLot();
+    const lot = this.activeLot() ?? (this.state.mode === "village" ? this.world.commons : null);
     if (!plan || !lot) {
       this.set({ preview: null });
       return;
@@ -938,6 +1076,7 @@ export class Game {
   private hover(e: Ptr): void {
     const st = this.state;
     if (st.mode === "village") {
+      if (st.tool === "path" || st.tool === "buy" || (st.tool === "sell" && st.villagePanel !== "lots")) return this.hoverVillage(e);
       const l = this.pickLot(e);
       if ((l?.id ?? null) !== st.hoverLotId) {
         this.set({ hoverLotId: l?.id ?? null });
@@ -1176,6 +1315,74 @@ export class Game {
     }
   }
 
+  // ------------------------------------------------------------------ village tools: paths, outdoor objects, selling outdoor things
+  private hoverVillage(e: Ptr): void {
+    const st = this.state;
+    const p = this.pickTerrain(e);
+    if (!p) return this.clearPlan();
+    const tile = { x: Math.floor(p.x), y: Math.floor(p.z) };
+    const d = this.drag && this.drag.button === 0 ? this.drag : null;
+    if (st.tool === "path") {
+      const w = st.pathWidth;
+      const a = d?.startTile ?? tile;
+      const tiles = tileRun(a, tile, w);
+      const plan = planPaths(this.world, tiles, st.item === "erase" ? null : st.item);
+      this.showPlan(plan, e, (bad) => this.highlightGround(plan.tiles?.length ? plan.tiles : tiles, bad ? "#e5534b" : st.item === "erase" ? "#e5a54b" : "#59c27a"));
+      return;
+    }
+    if (st.tool === "sell") {
+      const o = this.pickObjectVillage(e);
+      if (!o) return this.clearPlan();
+      const lot = this.world.ownerLot(o.x, o.y);
+      this.showPlan(planSellObject(this.world, o.id), e, () => this.outlineObject(lot, o, "#e5534b"));
+      return;
+    }
+    if (st.tool === "buy" && st.item) {
+      const def = this.world.catalog.object(parseRef(st.item).id);
+      const [W, D] = footprint(def, st.objRot);
+      const x = Math.round(p.x - W / 2),
+        y = Math.round(p.z - D / 2);
+      const lot = this.world.ownerLot(x, y);
+      const plan = planPlaceObject(this.world, lot.id, st.item, 0, x, y, st.objRot);
+      this.showPlan(plan, e, (bad) => plan.obj && this.ghostObject(lot, plan.obj, def, bad));
+    }
+  }
+  private highlightGround(tiles: GP[], colour: string): void {
+    this.ghostMesh((mb) => {
+      const t = this.world.terrain;
+      const c = col(colour);
+      for (const g of tiles) {
+        const h = (x: number, y: number) => t.heightAt(x, y) + 0.12;
+        const a: V3 = [g.x + 0.04, h(g.x, g.y), g.y + 0.04],
+          b: V3 = [g.x + 0.96, h(g.x + 1, g.y), g.y + 0.04],
+          cc: V3 = [g.x + 0.96, h(g.x + 1, g.y + 1), g.y + 0.96],
+          dd: V3 = [g.x + 0.04, h(g.x, g.y + 1), g.y + 0.96];
+        mb.triOut(a, b, cc, c, [0, 1, 0]);
+        mb.triOut(a, cc, dd, c, [0, 1, 0]);
+      }
+    });
+  }
+  /** Outdoor objects (any lot or the commons) under the cursor, for village-view selling. */
+  private pickObjectVillage(e: Ptr): PlacedObject | undefined {
+    this.raycaster.setFromCamera(this.ndc(e), this.rig.camera);
+    let best: PlacedObject | undefined,
+      bd = Infinity;
+    const hit = new THREE.Vector3();
+    for (const o of this.world.objects.values()) {
+      if (o.level !== 0) continue;
+      const def = this.world.catalog.object(o.def);
+      if (!def.outdoor) continue;
+      const lot = this.world.ownerLot(o.x, o.y);
+      const box = this.objectBox(lot, o, def);
+      if (def.h < 0.15) box.max.y = box.min.y + 0.15;
+      if (this.raycaster.ray.intersectBox(box, hit) && hit.distanceTo(this.raycaster.ray.origin) < bd) {
+        bd = hit.distanceTo(this.raycaster.ray.origin);
+        best = o;
+      }
+    }
+    return best;
+  }
+
   // ------------------------------------------------------------------ objects: anchoring, ghosts, picking
   /** Where an object goes for a cursor position: centred on the cursor; wall objects turn to face away from the nearest wall. */
   private anchor(lot: Lot, def: ObjectDef, p: THREE.Vector3, rot: 0 | 1 | 2 | 3, e?: Ptr): { x: number; y: number; rot: 0 | 1 | 2 | 3 } {
@@ -1406,6 +1613,16 @@ export class Game {
 
   private click(e: PointerEvent, d: { start: GP | null; moved: boolean }): void {
     const st = this.state;
+    if (st.mode === "village" && (st.tool === "path" || st.tool === "buy" || (st.tool === "sell" && st.villagePanel !== "lots"))) {
+      const plan = this.plan;
+      if (plan?.cmd) {
+        if (plan.cost > this.world.money) this.toast(`Not enough money: that costs ${money(plan.cost)}.`);
+        else this.exec(plan.cmd);
+      } else if (plan?.issues.length) this.toast(plan.issues[0]);
+      this.clearPlan();
+      this.hoverVillage(e);
+      return;
+    }
     if (st.mode === "village") {
       if (d.moved) return;
       const l = this.pickLot(e);
@@ -1495,3 +1712,7 @@ function quarterAt(fx: number, fy: number): Quarter {
   return dy > 0 ? 2 : 0;
 }
 
+
+function escapeHtml(t: string): string {
+  return t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+}

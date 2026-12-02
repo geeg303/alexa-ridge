@@ -98,6 +98,7 @@ export const CAP_LABEL: Record<Capability, string> = {
   "rent-skis": "a ski rental counter", "rent-boots": "a boot rental counter", tune: "a tuning bench", sauna: "a sauna", massage: "a massage table",
   "hot-tub": "a hot tub", pool: "a pool", storage: "shelving", staff: "staff lockers or a staff desk", desk: "a desk", wardrobe: "a wardrobe",
   tv: "a TV", games: "games", fire: "a fireplace", light: "lights", decor: "decorations", bench: "a bench", luggage: "a luggage cart", info: "an info stand",
+  skating: "an ice rink", tubing: "tubing lanes", park: "terrain-park features", shuttle: "a shuttle shelter", events: "an event stage",
 };
 
 export function roomHint(info: RoomInfo, types: RoomTypeDef[]): string {

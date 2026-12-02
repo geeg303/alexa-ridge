@@ -22,5 +22,13 @@
 - Thumbnails are drawn the first time the catalog is opened, so the first open of the Buy panel takes a moment on slow computers.
 - Hallways show as an untyped "Room" label.
 
-## Next: M4
-Business logic: businesses detected from rooms and their types (café, hotel, rental shop, bar...), validation warnings (no entrance, no restroom...), room quality from objects and decor, and a management panel for prices and opening hours.
+## Known issues (M4)
+- Nothing earns money yet: prices, hours and wages are settings only until guests arrive in M6.
+- Paths are flat decoration; guests don't walk on them yet (M6). "No path" checks only look 2 m around an amenity.
+- Quality weights (decor 45, light 25, comfort 15, space 15) are first guesses and will be tuned when guests react to them.
+- "Dark room" checks count windows and lamps, not the time of day.
+- A building on two lots, or a path through a building's doorway, isn't checked.
+- Business names use the lot name; you can't rename businesses yet.
+
+## Next: M5
+The mountain: shape the slopes, paint trails that rate themselves (green / blue / black) from their steepness, build 5 lift types with towers and queues, and placeholders for snowmaking and grooming.

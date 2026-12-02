@@ -1,0 +1,156 @@
+{
+  "objects": [
+    {
+      "id": "rink-ice", "name": "Outdoor ice rink", "price": 18000, "rooms": ["outdoor"], "func": "amenities", "desc": "Skating for everyone. Put a path next to it.",
+      "size": [6, 4], "h": 1.1, "place": "floor", "outdoor": true, "stats": { "fun": 7, "beauty": 3 }, "provides": ["skating"],
+      "swatches": [{ "name": "Timber boards", "a": "#dfeef6", "b": "#8a6238", "c": "#a8332b" }, { "name": "White boards", "a": "#dfeef6", "b": "#f1f1ee", "c": "#2f6fb0" }],
+      "model": [
+        { "s": "box", "p": [0.1, 0, 0.1], "q": [5.9, 0.08, 3.9], "m": "a" },
+        { "s": "box", "p": [0, 0, 0], "q": [6, 1.0, 0.1], "m": "b" },
+        { "s": "box", "p": [0, 0, 3.9], "q": [2.6, 1.0, 4], "m": "b" },
+        { "s": "box", "p": [3.4, 0, 3.9], "q": [6, 1.0, 4], "m": "b" },
+        { "s": "box", "p": [0, 0, 0.1], "q": [0.1, 1.0, 3.9], "m": "b" },
+        { "s": "box", "p": [5.9, 0, 0.1], "q": [6, 1.0, 3.9], "m": "b" },
+        { "s": "box", "p": [0, 1.0, 0], "q": [6, 1.08, 0.12], "m": "c" },
+        { "s": "box", "p": [0, 1.0, 3.88], "q": [2.6, 1.08, 4], "m": "c" },
+        { "s": "box", "p": [3.4, 1.0, 3.88], "q": [6, 1.08, 4], "m": "c" },
+        { "s": "box", "p": [2.95, 0.081, 0.1], "q": [3.05, 0.085, 3.9], "m": "c" },
+        { "s": "cyl", "c": [3, 0.081, 2], "r": 0.7, "h": 0.004, "n": 16, "m": "#2f6fb0" },
+        { "s": "cyl", "c": [3, 0.082, 2], "r": 0.62, "h": 0.004, "n": 16, "m": "a" }
+      ]
+    },
+    {
+      "id": "skate-hut", "name": "Skate rental hut", "price": 4200, "rooms": ["outdoor", "rental"], "func": "amenities", "desc": "Rents skates; a rink with a hut nearby earns more.",
+      "size": [2, 2], "h": 2.8, "place": "floor", "outdoor": true, "stats": { "beauty": 2 }, "provides": ["rent-boots", "register"],
+      "swatches": [{ "name": "Red hut", "a": "#a8332b", "b": "#f1ece2", "c": "#3a2a1a" }, { "name": "Green hut", "a": "#2f5d46", "b": "#f1ece2", "c": "#3a2a1a" }],
+      "model": [
+        { "s": "box", "p": [0.1, 0, 0.1], "q": [1.9, 2.2, 1.9], "m": "a" },
+        { "s": "box", "p": [0.3, 0.9, 1.9], "q": [1.7, 1.7, 1.92], "m": "c" },
+        { "s": "box", "p": [0.2, 0.9, 1.9], "q": [1.8, 0.98, 2.2], "m": "b" },
+        { "s": "wedge", "p": [-0.1, 2.2, 1.0], "q": [2.1, 2.8, 2.2], "m": "b" },
+        { "s": "wedge", "p": [-0.1, 2.2, -0.2], "q": [2.1, 2.8, 1.0], "m": "b", "rot": [0, 180, 0] }
+      ]
+    },
+    {
+      "id": "tubing-lanes", "name": "Tubing lanes", "price": 9500, "rooms": ["outdoor"], "func": "amenities", "desc": "Three groomed lanes with a start ramp. Best on a slope.",
+      "size": [3, 6], "h": 1.6, "place": "floor", "outdoor": true, "stats": { "fun": 6 }, "provides": ["tubing"],
+      "swatches": [{ "name": "Orange", "a": "#f1f4f7", "b": "#e07a2f", "c": "#2b6cb0" }, { "name": "Blue", "a": "#f1f4f7", "b": "#2b6cb0", "c": "#e07a2f" }],
+      "model": [
+        { "s": "wedge", "p": [0, 0, 0], "q": [3, 1.4, 2.2], "m": "a" },
+        { "s": "box", "p": [0, 0, 2.2], "q": [3, 0.06, 6], "m": "a" },
+        { "s": "box", "p": [0.95, 0.06, 2.2], "q": [1.05, 0.3, 6], "m": "b" },
+        { "s": "box", "p": [1.95, 0.06, 2.2], "q": [2.05, 0.3, 6], "m": "b" },
+        { "s": "box", "p": [0, 0.06, 5.8], "q": [3, 0.6, 6], "m": "c" },
+        { "s": "cyl", "c": [0.5, 0.07, 4.2], "r": 0.32, "h": 0.14, "n": 10, "m": "b" },
+        { "s": "cyl", "c": [2.5, 0.07, 3.2], "r": 0.32, "h": 0.14, "n": 10, "m": "c" },
+        { "s": "box", "p": [0, 1.4, 0], "q": [3, 1.5, 0.6], "m": "#8a6238" }
+      ]
+    },
+    {
+      "id": "park-rail", "name": "Park rail", "price": 1800, "rooms": ["outdoor"], "func": "amenities", "desc": "Terrain-park feature. 3 features near each other make a terrain park.",
+      "size": [1, 4], "h": 0.9, "place": "floor", "outdoor": true, "stats": { "fun": 3 }, "provides": ["park"],
+      "swatches": [{ "name": "Steel", "a": "#c3c8cd", "b": "#2b2b2b" }, { "name": "Yellow", "a": "#e8c22e", "b": "#2b2b2b" }],
+      "model": [
+        { "s": "cyl", "c": [0.5, 0.75, 0.2], "r": 0.05, "h": 3.6, "axis": "z", "n": 8, "m": "a" },
+        { "s": "box", "p": [0.44, 0, 0.5], "q": [0.56, 0.75, 0.6], "m": "b" },
+        { "s": "box", "p": [0.44, 0, 3.4], "q": [0.56, 0.75, 3.5], "m": "b" },
+        { "s": "box", "p": [0.2, 0, 0.4], "q": [0.8, 0.05, 0.7], "m": "b" },
+        { "s": "box", "p": [0.2, 0, 3.3], "q": [0.8, 0.05, 3.6], "m": "b" }
+      ]
+    },
+    {
+      "id": "park-box", "name": "Park box", "price": 1500, "rooms": ["outdoor"], "func": "amenities", "desc": "Terrain-park feature.",
+      "size": [1, 3], "h": 0.6, "place": "floor", "outdoor": true, "stats": { "fun": 3 }, "provides": ["park"],
+      "swatches": [{ "name": "Red", "a": "#a8332b", "b": "#d8dde2" }, { "name": "Black", "a": "#2b2b2b", "b": "#d8dde2" }],
+      "model": [
+        { "s": "box", "p": [0.15, 0, 0.2], "q": [0.85, 0.5, 2.8], "m": "a" },
+        { "s": "box", "p": [0.12, 0.5, 0.18], "q": [0.88, 0.56, 2.82], "m": "b" }
+      ]
+    },
+    {
+      "id": "park-kicker", "name": "Park kicker", "price": 2600, "rooms": ["outdoor"], "func": "amenities", "desc": "Terrain-park jump.",
+      "size": [2, 3], "h": 1.5, "place": "floor", "outdoor": true, "stats": { "fun": 4 }, "provides": ["park"],
+      "swatches": [{ "name": "Snow", "a": "#f1f4f7", "b": "#e07a2f" }, { "name": "Packed", "a": "#dfe5ec", "b": "#2b6cb0" }],
+      "model": [
+        { "s": "wedge", "p": [0, 0, 0], "q": [2, 1.4, 2.6], "m": "a", "rot": [0, 180, 0] },
+        { "s": "box", "p": [0, 1.38, 2.5], "q": [0.12, 1.5, 2.62], "m": "b" },
+        { "s": "box", "p": [1.88, 1.38, 2.5], "q": [2, 1.5, 2.62], "m": "b" }
+      ]
+    },
+    {
+      "id": "shuttle-shelter", "name": "Shuttle stop shelter", "price": 6000, "rooms": ["outdoor"], "func": "amenities", "desc": "A covered stop for the village shuttle. Put it next to a road.",
+      "size": [3, 2], "h": 2.7, "place": "floor", "outdoor": true, "stats": { "beauty": 1, "comfort": 1 }, "provides": ["shuttle", "seat"], "seats": 4,
+      "swatches": [{ "name": "Timber", "a": "#8a6238", "b": "#4b4f55", "c": "#e8c22e" }, { "name": "Green iron", "a": "#2f5d46", "b": "#4b4f55", "c": "#f1f1ee" }],
+      "model": [
+        { "s": "box", "p": [0.1, 0, 0.2], "q": [0.25, 2.4, 0.35], "m": "a" },
+        { "s": "box", "p": [2.75, 0, 0.2], "q": [2.9, 2.4, 0.35], "m": "a" },
+        { "s": "box", "p": [0.1, 0, 1.6], "q": [0.25, 2.4, 1.75], "m": "a" },
+        { "s": "box", "p": [2.75, 0, 1.6], "q": [2.9, 2.4, 1.75], "m": "a" },
+        { "s": "box", "p": [0.25, 0.3, 0.2], "q": [2.75, 2.3, 0.28], "m": "#9fbfd0" },
+        { "s": "wedge", "p": [-0.1, 2.4, 0], "q": [3.1, 2.7, 2.1], "m": "b", "rot": [0, 180, 0] },
+        { "s": "box", "p": [0.4, 0.42, 0.3], "q": [2.6, 0.5, 0.75], "m": "a" },
+        { "s": "box", "p": [2.9, 1.4, 1.75], "q": [3.0, 2.1, 1.95], "m": "c" }
+      ]
+    },
+    {
+      "id": "event-stage", "name": "Event stage", "price": 14000, "rooms": ["outdoor"], "func": "amenities", "desc": "Concerts, awards and fireworks nights.",
+      "size": [5, 4], "h": 4.2, "place": "floor", "outdoor": true, "stats": { "fun": 6, "beauty": 3 }, "provides": ["events"],
+      "swatches": [{ "name": "Timber & red", "a": "#8a6238", "b": "#a8332b", "c": "#2b2b2b" }, { "name": "Timber & blue", "a": "#8a6238", "b": "#2b6cb0", "c": "#2b2b2b" }],
+      "model": [
+        { "s": "box", "p": [0, 0, 0], "q": [5, 0.8, 3.2], "m": "a" },
+        { "s": "box", "p": [0.4, 0.8, 0.2], "q": [4.6, 3.6, 0.35], "m": "b" },
+        { "s": "box", "p": [0, 0.8, 0], "q": [0.3, 4.0, 0.3], "m": "c" },
+        { "s": "box", "p": [4.7, 0.8, 0], "q": [5, 4.0, 0.3], "m": "c" },
+        { "s": "box", "p": [0, 3.7, 0], "q": [5, 4.0, 3.2], "m": "c" },
+        { "s": "box", "p": [1.6, 0, 3.2], "q": [3.4, 0.4, 4], "m": "a" },
+        { "s": "box", "p": [0.2, 3.5, 3.0], "q": [0.5, 3.7, 3.2], "m": "#ffe9a8" },
+        { "s": "box", "p": [4.5, 3.5, 3.0], "q": [4.8, 3.7, 3.2], "m": "#ffe9a8" },
+        { "s": "box", "p": [0.4, 0.8, 0.5], "q": [1.0, 1.6, 1.0], "m": "c" },
+        { "s": "box", "p": [4.0, 0.8, 0.5], "q": [4.6, 1.6, 1.0], "m": "c" }
+      ]
+    },
+    {
+      "id": "tree-holiday", "name": "Village holiday tree", "price": 2400, "rooms": ["outdoor"], "func": "decor", "desc": "A big lit tree for the village square.",
+      "size": [2, 2], "h": 7.5, "place": "floor", "outdoor": true, "stats": { "beauty": 8 }, "provides": ["decor", "light"],
+      "swatches": [{ "name": "Gold lights", "a": "#2f5a3a", "b": "#ffd36b", "c": "#a8332b" }, { "name": "Blue lights", "a": "#2f5a3a", "b": "#9fd3ff", "c": "#f1f1ee" }],
+      "model": [
+        { "s": "cyl", "c": [1, 0, 1], "r": 0.18, "h": 1.0, "n": 8, "m": "#5b3b22" },
+        { "s": "cyl", "c": [1, 0.8, 1], "r": 1.3, "r2": 0, "h": 3.0, "n": 10, "m": "a" },
+        { "s": "cyl", "c": [1, 2.4, 1], "r": 1.0, "r2": 0, "h": 2.8, "n": 10, "m": "a" },
+        { "s": "cyl", "c": [1, 4.0, 1], "r": 0.7, "r2": 0, "h": 2.8, "n": 10, "m": "a" },
+        { "s": "sph", "c": [1, 7.0, 1], "r": 0.25, "n": 6, "m": "b" },
+        { "s": "sph", "c": [0.1, 1.4, 1], "r": 0.1, "n": 5, "m": "b" },
+        { "s": "sph", "c": [1.8, 1.6, 0.8], "r": 0.1, "n": 5, "m": "c" },
+        { "s": "sph", "c": [1, 1.5, 1.9], "r": 0.1, "n": 5, "m": "b" },
+        { "s": "sph", "c": [0.4, 3.0, 0.6], "r": 0.1, "n": 5, "m": "c" },
+        { "s": "sph", "c": [1.6, 3.2, 1.4], "r": 0.1, "n": 5, "m": "b" },
+        { "s": "sph", "c": [1, 4.7, 0.5], "r": 0.1, "n": 5, "m": "b" },
+        { "s": "sph", "c": [0.6, 5.0, 1.4], "r": 0.1, "n": 5, "m": "c" }
+      ]
+    },
+    {
+      "id": "lights-string", "name": "String of holiday lights", "price": 120, "rooms": ["outdoor", "bar", "dining"], "func": "decor", "desc": "Hang along an outside wall under the eaves.",
+      "size": [3, 1], "h": 0.4, "place": "wall", "elev": 2.5, "stats": { "beauty": 2, "light": 1 }, "provides": ["decor"],
+      "swatches": [{ "name": "Warm", "a": "#ffd36b", "b": "#2b2b2b", "c": "#ff9a5a" }, { "name": "Multicolour", "a": "#ff5a5a", "b": "#2b2b2b", "c": "#5ad1ff" }],
+      "model": [
+        { "s": "cyl", "c": [0, 0.3, 0.1], "r": 0.012, "h": 3, "axis": "x", "n": 4, "m": "b" },
+        { "s": "sph", "c": [0.25, 0.2, 0.1], "r": 0.05, "n": 5, "m": "a" },
+        { "s": "sph", "c": [0.75, 0.15, 0.1], "r": 0.05, "n": 5, "m": "c" },
+        { "s": "sph", "c": [1.25, 0.2, 0.1], "r": 0.05, "n": 5, "m": "a" },
+        { "s": "sph", "c": [1.75, 0.15, 0.1], "r": 0.05, "n": 5, "m": "c" },
+        { "s": "sph", "c": [2.25, 0.2, 0.1], "r": 0.05, "n": 5, "m": "a" },
+        { "s": "sph", "c": [2.75, 0.15, 0.1], "r": 0.05, "n": 5, "m": "c" }
+      ]
+    },
+    {
+      "id": "parking-meter", "name": "Parking pay station", "price": 900, "rooms": ["outdoor"], "func": "amenities", "desc": "Charge for parking (income starts in M6).",
+      "size": [1, 1], "h": 1.5, "place": "floor", "outdoor": true, "provides": ["info"],
+      "swatches": [{ "name": "Blue", "a": "#2b6cb0", "b": "#2b2b2b" }, { "name": "Grey", "a": "#6e737a", "b": "#2b2b2b" }],
+      "model": [
+        { "s": "cyl", "c": [0.5, 0, 0.5], "r": 0.06, "h": 1.0, "n": 6, "m": "b" },
+        { "s": "box", "p": [0.3, 1.0, 0.35], "q": [0.7, 1.5, 0.65], "m": "a" },
+        { "s": "box", "p": [0.38, 1.2, 0.65], "q": [0.62, 1.4, 0.67], "m": "#d8e6ee" }
+      ]
+    }
+  ]
+}

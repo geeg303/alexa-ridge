@@ -9,7 +9,7 @@ export type RoomTag = (typeof ROOM_TAGS)[number];
 
 /** Catalog "by function" tags. */
 export const FUNC_TAGS = [
-  "seating", "surfaces", "lighting", "decor", "plumbing", "appliances", "electronics", "storage", "signage", "skiing", "structure", "outdoor",
+  "seating", "surfaces", "lighting", "decor", "plumbing", "appliances", "electronics", "storage", "signage", "skiing", "structure", "outdoor", "amenities",
 ] as const;
 export type FuncTag = (typeof FUNC_TAGS)[number];
 
@@ -18,6 +18,7 @@ export const CAPABILITIES = [
   "checkin", "seat", "table", "cook", "fridge", "sink", "prep", "dishwash", "bar", "coffee", "sleep", "register", "display",
   "toilet", "shower", "bath", "locker", "boot-dry", "ski-rack", "rent-skis", "rent-boots", "tune", "sauna", "massage", "hot-tub",
   "pool", "storage", "staff", "desk", "wardrobe", "tv", "games", "fire", "light", "decor", "bench", "luggage", "info",
+  "skating", "tubing", "park", "shuttle", "events",
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 

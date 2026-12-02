@@ -1,0 +1,142 @@
+{
+  "roles": [
+    { "id": "frontDesk", "name": "Front desk", "wage": 120 },
+    { "id": "housekeeper", "name": "Housekeeper", "wage": 95 },
+    { "id": "cook", "name": "Cook", "wage": 130 },
+    { "id": "server", "name": "Server", "wage": 90 },
+    { "id": "barista", "name": "Barista", "wage": 85 },
+    { "id": "bartender", "name": "Bartender", "wage": 100 },
+    { "id": "cashier", "name": "Cashier", "wage": 85 },
+    { "id": "rentalTech", "name": "Rental tech", "wage": 105 },
+    { "id": "therapist", "name": "Spa therapist", "wage": 140 },
+    { "id": "ticketAgent", "name": "Ticket agent", "wage": 90 },
+    { "id": "attendant", "name": "Attendant", "wage": 85 },
+    { "id": "parkCrew", "name": "Park crew", "wage": 100 },
+    { "id": "driver", "name": "Shuttle driver", "wage": 110 },
+    { "id": "eventCrew", "name": "Event crew", "wage": 95 }
+  ],
+  "businesses": [
+    {
+      "id": "hotel", "name": "Hotel", "category": "lodging", "icon": "🏨",
+      "rooms": { "lobby": 1, "guest": 4 }, "public": true,
+      "price": { "unit": "night", "base": 190, "min": 60, "max": 900 }, "hours": [0, 24],
+      "staff": [{ "role": "frontDesk", "base": 1 }, { "role": "housekeeper", "base": 1, "perRooms": { "type": "guest", "every": 4 } }],
+      "excludes": ["guesthouse", "tickets"],
+      "tiers": [{ "name": "Budget", "minQuality": 0 }, { "name": "Mid-range", "minQuality": 45 }, { "name": "Luxury", "minQuality": 70, "withAny": ["spa", "restaurant", "cafe"] }],
+      "desc": "A lobby with a check-in desk and at least 4 guest rooms."
+    },
+    {
+      "id": "staffHousing", "name": "Staff housing", "category": "staff", "icon": "🛏",
+      "rooms": { "staff": 1, "guest": 1 }, "public": false,
+      "price": null, "hours": [0, 24], "staff": [],
+      "excludes": ["guesthouse"],
+      "desc": "A staff room plus bedrooms: beds for your workers, no guests."
+    },
+    {
+      "id": "guesthouse", "name": "Guesthouse", "category": "lodging", "icon": "🏡",
+      "rooms": { "guest": 1 }, "public": false,
+      "price": { "unit": "night", "base": 140, "min": 40, "max": 700 }, "hours": [0, 24],
+      "staff": [{ "role": "housekeeper", "base": 1, "perRooms": { "type": "guest", "every": 4 } }],
+      "excludes": [],
+      "tiers": [{ "name": "Rustic", "minQuality": 0 }, { "name": "Cosy", "minQuality": 45 }, { "name": "Luxury", "minQuality": 75 }],
+      "desc": "A cabin or chalet with bedrooms, rented out whole by the night."
+    },
+    {
+      "id": "cafe", "name": "Café", "category": "food", "icon": "☕",
+      "rooms": { "dining": 1 }, "caps": ["coffee"], "register": true, "public": true,
+      "price": { "unit": "meal", "base": 14, "min": 4, "max": 60 }, "hours": [7, 17],
+      "staff": [{ "role": "barista", "base": 1 }, { "role": "server", "base": 1 }],
+      "excludes": ["restaurant"],
+      "desc": "A dining room with a coffee machine and a register."
+    },
+    {
+      "id": "restaurant", "name": "Restaurant", "category": "food", "icon": "🍽",
+      "rooms": { "kitchen": 1, "dining": 1 }, "register": true, "public": true,
+      "price": { "unit": "meal", "base": 32, "min": 8, "max": 180 }, "hours": [11, 22],
+      "staff": [{ "role": "cook", "base": 1, "perRooms": { "type": "dining", "every": 1 } }, { "role": "server", "base": 2 }],
+      "excludes": [],
+      "tiers": [{ "name": "Casual", "minQuality": 0 }, { "name": "Fine dining", "minQuality": 70 }],
+      "desc": "A kitchen with a stove next to a dining room, and a register."
+    },
+    {
+      "id": "bar", "name": "Bar", "category": "food", "icon": "🍺",
+      "rooms": { "bar": 1 }, "register": true, "public": true,
+      "price": { "unit": "drink", "base": 9, "min": 3, "max": 40 }, "hours": [15, 24],
+      "staff": [{ "role": "bartender", "base": 1, "perRooms": { "type": "bar", "every": 1 } }, { "role": "server", "base": 1 }],
+      "excludes": [],
+      "desc": "A room with a bar counter, and a register."
+    },
+    {
+      "id": "shop", "name": "Shop", "category": "retail", "icon": "🛍",
+      "rooms": { "retail": 1 }, "public": true, "restroom": false,
+      "price": { "unit": "item", "base": 45, "min": 5, "max": 400 }, "hours": [9, 20],
+      "staff": [{ "role": "cashier", "base": 1, "perRooms": { "type": "retail", "every": 1 } }],
+      "excludes": [],
+      "desc": "A retail floor with displays and a cash register."
+    },
+    {
+      "id": "rental", "name": "Ski rental", "category": "retail", "icon": "🎿",
+      "rooms": { "rental": 1 }, "register": true, "public": true, "restroom": false,
+      "price": { "unit": "day", "base": 55, "min": 15, "max": 200 }, "hours": [8, 18],
+      "staff": [{ "role": "rentalTech", "base": 2 }, { "role": "cashier", "base": 1 }],
+      "excludes": [],
+      "desc": "A rental room with ski or boot counters, and a register."
+    },
+    {
+      "id": "spa", "name": "Spa", "category": "service", "icon": "♨",
+      "rooms": { "spa": 1 }, "public": true,
+      "price": { "unit": "visit", "base": 85, "min": 20, "max": 400 }, "hours": [10, 21],
+      "staff": [{ "role": "therapist", "base": 1, "perRooms": { "type": "spa", "every": 1 } }, { "role": "frontDesk", "base": 1 }],
+      "excludes": [],
+      "desc": "A spa room: sauna, massage table, hot tub or pool."
+    },
+    {
+      "id": "tickets", "name": "Ticket office", "category": "service", "icon": "🎟",
+      "rooms": { "lobby": 1 }, "maxRooms": { "guest": 0 }, "public": true, "restroom": false,
+      "price": { "unit": "day pass", "base": 89, "min": 20, "max": 300 }, "hours": [8, 17],
+      "staff": [{ "role": "ticketAgent", "base": 2 }],
+      "excludes": [],
+      "desc": "A lobby with a service desk and no guest rooms. Sells lift tickets once lifts arrive (M5)."
+    },
+    {
+      "id": "rink", "name": "Ice rink", "category": "recreation", "icon": "⛸",
+      "objects": { "skating": 1 }, "public": true,
+      "price": { "unit": "session", "base": 15, "min": 0, "max": 60 }, "hours": [10, 21],
+      "staff": [{ "role": "attendant", "base": 1 }],
+      "excludes": [],
+      "desc": "An outdoor ice rink."
+    },
+    {
+      "id": "tubing", "name": "Tubing hill", "category": "recreation", "icon": "🛷",
+      "objects": { "tubing": 1 }, "public": true,
+      "price": { "unit": "session", "base": 25, "min": 0, "max": 80 }, "hours": [10, 18],
+      "staff": [{ "role": "attendant", "base": 2 }],
+      "excludes": [],
+      "desc": "Tubing lanes for families."
+    },
+    {
+      "id": "park", "name": "Terrain park", "category": "recreation", "icon": "🏂",
+      "objects": { "park": 3 }, "public": true,
+      "price": null, "hours": [9, 16],
+      "staff": [{ "role": "parkCrew", "base": 1 }],
+      "excludes": [],
+      "desc": "At least 3 park features (rails, boxes, kickers) within 12 m of each other. Free to use; brings in experts."
+    },
+    {
+      "id": "shuttle", "name": "Shuttle stop", "category": "transport", "icon": "🚌",
+      "objects": { "shuttle": 1 }, "public": true,
+      "price": null, "hours": [7, 23],
+      "staff": [{ "role": "driver", "base": 1 }],
+      "excludes": [],
+      "desc": "Brings day visitors in without needing parking."
+    },
+    {
+      "id": "events", "name": "Event plaza", "category": "recreation", "icon": "🎪",
+      "objects": { "events": 1 }, "public": true,
+      "price": null, "hours": [16, 22],
+      "staff": [{ "role": "eventCrew", "base": 2 }],
+      "excludes": [],
+      "desc": "A stage for concerts and fireworks; raises village appeal."
+    }
+  ]
+}
