@@ -27,6 +27,11 @@ Then open the address it prints (http://localhost:5173). Press Ctrl+C in PowerSh
   - **Paths & roads:** pick a path type and width, then drag on the ground (one corner per drag). "Remove path" refunds.
   - **Outdoor:** rinks, tubing lanes, terrain-park features, trees and benches, placed on the land between lots or on your own. R turns them; "Sell outdoor things" removes them.
   - **Businesses:** every business in the village (see below).
+- **Mountain view** (⛰ Mountain at the top, or M):
+  - **Trails:** pick a width, then drag down the mountain from top to bottom. The sign (●, ■, ◆, ◆◆) is set by how steep the steepest parts are. Click a trail in the list for its details: rename, sign, grooming, snowmaking.
+  - **Lifts:** pick a lift type, click where the bottom station goes, then where the top goes (Esc cancels). Towers go in by themselves.
+  - **Ski area:** totals, and a list of anything that doesn't connect (a trail with no lift up, a lift with nothing to ski down).
+  - **Pick** selects a trail or lift by clicking it; **Remove** removes one (full refund).
 - **Lot edit, bottom panel** (five tabs: Build, Buy, Blueprints, Room types, Businesses). In **Build**:
   - **Rooms:** drag a rectangle to get 4 walls plus a floor.
   - **Walls:** drag; runs snap straight or to 45°.

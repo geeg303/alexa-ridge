@@ -6,6 +6,9 @@ import * as plan from "./core/plan";
 import * as build2 from "./core/build2";
 import * as objects from "./core/objects";
 import * as blueprints from "./core/blueprints";
+import * as trails from "./core/trails";
+import * as lifts from "./core/lifts";
+import * as skiNetwork from "./core/skiNetwork";
 import { loadWorld, serializeWorld } from "./core/save";
 import { wallKey } from "./core/walls";
 import type { World } from "./core/world";
@@ -39,7 +42,7 @@ function boot(): void {
   const game = new Game(canvas, world);
   (window as unknown as { __alexa: unknown }).__alexa = { game, world: game.world, serialize: () => serializeWorld(game.world) };
   // debug/test helpers (planners are pure functions; harmless to expose)
-  (window as unknown as { __alexaPlan: unknown }).__alexaPlan = { ...plan, ...build2, ...objects, ...blueprints, wallKey };
+  (window as unknown as { __alexaPlan: unknown }).__alexaPlan = { ...plan, ...build2, ...objects, ...blueprints, ...trails, ...lifts, ...skiNetwork, wallKey };
   render(<App game={game} />, document.getElementById("ui")!);
   if (note) setTimeout(() => game.toast(note), 300);
 }

@@ -6,6 +6,7 @@ import type { Game, ToolId, UIState } from "../game/engine";
 import { levelName, money } from "../game/engine";
 import { BuyPanel, BlueprintPanel, RoomsPanel, GameMenu, NameBox, PANELS } from "./panels";
 import { BusinessPanel, VillageBar } from "./business";
+import { MountainBar } from "./mountain";
 
 function useGame(game: Game): UIState {
   const [s, setS] = useState(game.state);
@@ -29,7 +30,7 @@ export function App({ game }: { game: Game }) {
         <div class="money" data-testid="money">
           {money(s.money)}
         </div>
-        <div class="where">{s.mode === "lot" && lot ? `Editing: ${lot.name}` : "Village view"}</div>
+        <div class="where">{s.mode === "lot" && lot ? `Editing: ${lot.name}` : s.mode === "mountain" ? "Mountain" : "Village view"}</div>
         <div class="spacer" />
         {s.mode === "lot" && (
           <div class="levels" title="Change level (Page Up / Page Down)">
@@ -65,9 +66,14 @@ export function App({ game }: { game: Game }) {
             ))}
           </div>
         )}
-        {s.mode === "lot" ? (
+        {s.mode !== "village" ? (
           <button class="primary" onClick={() => game.exitToVillage()} data-testid="to-village">
             ⌂ Village
+          </button>
+        ) : null}
+        {s.mode !== "mountain" ? (
+          <button class="primary" onClick={() => game.enterMountain()} data-testid="to-mountain" title="Mountain view (M)">
+            ⛰ Mountain
           </button>
         ) : null}
         <GameMenu game={game} s={s} />
@@ -111,6 +117,7 @@ export function App({ game }: { game: Game }) {
 
       {s.mode === "lot" && lot?.owned && <BuildPanel game={game} s={s} />}
       {s.mode === "village" && <VillageBar game={game} s={s} />}
+      {s.mode === "mountain" && <MountainBar game={game} s={s} />}
 
       {s.preview && (
         <div class={"preview" + (s.preview.bad ? " bad" : "")} style={{ left: `${s.preview.x + 16}px`, top: `${s.preview.y + 14}px` }} data-testid="preview">

@@ -57,7 +57,7 @@ button.primary { background: var(--gold); border-color: #d29a2a; font-weight: 60
 .preview { position: fixed; pointer-events: none !important; background: rgba(42,36,32,.9); color: #b8f0c4; padding: 3px 9px; border-radius: 8px;
   font-size: 13px; font-weight: 600; white-space: nowrap; }
 .preview.bad { color: #ffb4ad; }
-.toast { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); background: rgba(42,36,32,.92); color: var(--cream);
+.toast { pointer-events: none !important; position: absolute; top: 64px; left: 50%; transform: translateX(-50%); background: rgba(42,36,32,.92); color: var(--cream);
   padding: 8px 16px; border-radius: 999px; font-size: 14px; }
 
 /* M2 */
@@ -162,3 +162,35 @@ div.card:hover { background: #fff; border-color: var(--gold); }
 .bizrooms .chip { font-size: 11.5px; padding: 2px 8px; border-radius: 10px; background: #eef2f6; }
 .villagebar .pad { padding: 10px 12px; margin: 0; }
 .pathsw { display: inline-block; width: 44px; height: 44px; border-radius: 6px; border: 3px solid; }
+
+/* ---------------------------------------------------------------- M5: mountain */
+.ski-label {
+  position: fixed; left: 0; top: 0; z-index: 4; pointer-events: auto; cursor: pointer; white-space: nowrap;
+  font: 600 12px/1.2 system-ui, sans-serif; padding: 3px 8px; border-radius: 12px;
+  background: rgba(255, 255, 255, 0.92); color: #1d2733; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+.ski-label.lift { background: rgba(22, 30, 40, 0.85); color: #fff; }
+.ski-label.warn { outline: 2px solid #e5a54b; }
+.rating { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 1px 7px; border-radius: 9px; white-space: nowrap; }
+.rating.green { background: #dff3e6; color: #2f8a4e; }
+.rating.blue { background: #dde9fb; color: #1c64c8; }
+.rating.black, .rating.double { background: #2a2a2e; color: #fff; }
+.mtnpanel { padding: 0 0 6px; }
+.mtnbody { display: flex; gap: 14px; padding: 6px 10px; max-height: 200px; overflow: auto; }
+.mtnlist { display: flex; flex-direction: column; gap: 3px; min-width: 250px; }
+.mtnrow { display: flex; align-items: center; gap: 6px; text-align: left; }
+.mtnrow .nm { flex: 1; }
+.mtnrow.on { background: #2b6cb0; color: #fff; }
+.mtndetail { flex: 1; min-width: 0; font-size: 13px; }
+.mtndetail h3 { margin: 0 0 4px; display: flex; gap: 8px; align-items: center; font-size: 15px; }
+.mtndetail .rename { font: 600 15px system-ui; border: 1px solid transparent; background: transparent; padding: 1px 4px; border-radius: 4px; width: 14em; }
+.mtndetail .rename:hover, .mtndetail .rename:focus { border-color: #b8c4d0; background: #fff; }
+.facts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 2px 0 6px; }
+.facts.big { font-size: 14px; padding: 8px 10px 2px; align-items: center; }
+.netpanel .issues, .netpanel .good { padding: 0 10px; max-height: 150px; overflow: auto; }
+.netpanel .issues li { cursor: pointer; }
+.liftcards { flex-wrap: nowrap; }
+.card.lift { width: 168px; min-width: 168px; display: grid; grid-template-columns: 34px 1fr; column-gap: 8px; align-items: center; }
+.card.lift .swatch { grid-row: span 3; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 7px; border: 3px solid; color: #fff; font-weight: 700; font-size: 15px; }
+.liftcards { min-height: 0; }
+.small { font-size: 11.5px; }

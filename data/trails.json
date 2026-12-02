@@ -1,0 +1,33 @@
+{
+  "ratings": [
+    { "id": "green", "name": "Easy", "maxSlope": 15, "sign": "circle", "color": "#2f9e44" },
+    { "id": "blue", "name": "Intermediate", "maxSlope": 25, "sign": "square", "color": "#1c64c8" },
+    { "id": "black", "name": "Advanced", "maxSlope": 35, "sign": "diamond", "color": "#1d1d1f" },
+    { "id": "double", "name": "Expert", "maxSlope": 90, "sign": "double-diamond", "color": "#1d1d1f" }
+  ],
+  "rules": {
+    "percentile": 90,
+    "narrowWidth": 10,
+    "narrowBonus": 3,
+    "gladeBonus": 5,
+    "minWidth": 6,
+    "maxWidth": 40,
+    "minLength": 60,
+    "minDrop": 8,
+    "climbTolerance": 4,
+    "connectRadius": 30
+  },
+  "costs": {
+    "clearOpen": 2,
+    "clearForest": 7,
+    "snowGun": 2500,
+    "snowGunSpacing": 40,
+    "groomPerM2": 0.02
+  },
+  "widths": [8, 12, 20, 30],
+  "names": [
+    "Edelweiss", "Fox Run", "Lone Pine", "Avalanche Alley", "Bluebird", "Powder Keg", "Snowbell", "Gunbarrel", "Larch Glade", "Marmot",
+    "Corduroy", "Tannenbaum", "Eagle's Nest", "Ptarmigan", "Rusty Spur", "Alpenglow", "Bear Trap", "Cloud Nine", "Elk Meadow", "Gentian",
+    "Hare Hollow", "Ibex", "Jägerweg", "Kingfisher", "Lynx", "Moonshine", "North Face", "Old Mill", "Pfeffer", "Quicksilver"
+  ]
+}

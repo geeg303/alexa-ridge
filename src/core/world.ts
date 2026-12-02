@@ -6,6 +6,9 @@ import type { Roof } from "./roofs";
 import type { Stair } from "./stairs";
 import type { PlacedObject } from "./objects";
 import { LEVEL_HEIGHT } from "./types";
+import { generateMountain, valleyHeight, type Mountain } from "./mountain";
+import type { Trail } from "./trails";
+import type { Lift } from "./lifts";
 import type { GP } from "./types";
 
 export const VILLAGE_SIZE = 256;
@@ -21,7 +24,7 @@ export interface BizSettings {
   staff: Record<string, number>;
 }
 
-export type ChangeKind = "walls" | "floors" | "openings" | "lots" | "money" | "roofs" | "stairs" | "terrain" | "objects" | "rooms" | "paths" | "business";
+export type ChangeKind = "walls" | "floors" | "openings" | "lots" | "money" | "roofs" | "stairs" | "terrain" | "objects" | "rooms" | "paths" | "business" | "trails" | "lifts";
 
 /** Height (m) of a level's floor on a lot. Level 0 sits on the foundation; -1 is the basement. */
 export function levelBase(lot: Lot, level: number): number {
@@ -51,6 +54,10 @@ export class World {
   readonly biz = new Map<string, BizSettings>();
   /** The public land between lots, as a lot you always own (id COMMONS). */
   readonly commons: Lot;
+  /** Ski trails and lifts on the mountain (see trails.ts, lifts.ts). */
+  readonly trails = new Map<string, Trail>();
+  readonly lifts = new Map<string, Lift>();
+  private mtn: Mountain | null = null;
   nextId = 1;
   private listeners = new Set<(kinds: Set<ChangeKind>, lots: Set<number>) => void>();
   private pendingKinds = new Set<ChangeKind>();
@@ -64,6 +71,22 @@ export class World {
     this.terrain = generateTerrain(size, seed, this.lots);
     this.money = START_MONEY;
     this.commons = { id: COMMONS, x: 0, y: 0, w: size, h: size, price: 0, owned: true, height: 0, foundation: 0, name: "Village commons" };
+  }
+
+  /** The mountain north of the village (generated from the seed the first time it's needed). */
+  get mountain(): Mountain {
+    return (this.mtn ??= generateMountain(this.terrain, this.seed));
+  }
+  /** Use a custom mountain (tests). */
+  setMountain(m: Mountain): void {
+    this.mtn = m;
+  }
+  /** Ground height anywhere: village terrain, the mountain to the north, or the valley walls. */
+  heightAt(x: number, z: number): number {
+    const n = this.terrain.size;
+    if (x >= 0 && z >= 0 && x <= n && z <= n) return this.terrain.heightAt(x, z);
+    if (z < 0) return this.mountain.heightAt(x, z);
+    return valleyHeight(this.terrain, x, z, this.seed);
   }
 
   /** The lot a tile belongs to: a real lot, or the commons for public land. */

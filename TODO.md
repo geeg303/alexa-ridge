@@ -30,5 +30,13 @@
 - A building on two lots, or a path through a building's doorway, isn't checked.
 - Business names use the lot name; you can't rename businesses yet.
 
-## Next: M5
-The mountain: shape the slopes, paint trails that rate themselves (green / blue / black) from their steepness, build 5 lift types with towers and queues, and placeholders for snowmaking and grooming.
+## Known issues (M5)
+- Nothing moves yet: chairs hang still and queues are empty until guests arrive in M6.
+- Trails are ribbons laid on the terrain; on sharp bumps the snow can show through at the edges. Trails can't be edited after painting (close and repaint).
+- The mountain's shape can't be changed with the terrain tools (they work on village lots only).
+- Grooming and snowmaking are switches only; they take effect with weather in M7. Avalanche control and lift breakdowns are M7.
+- Most of this mountain is steep near the top, so long runs from the summit usually rate ◆ Advanced or harder. Easy runs belong on the lower slopes near the village.
+- Lift prices are first guesses and will be balanced with the economy in M6.
+
+## Next: M6
+Guests: they arrive, need things (sleep, food, skiing at their level), choose what to do, walk the village paths and ride and ski the network. Money moves: tickets, rooms, meals, wages and upkeep. A deterministic simulation test with a fixed seed.

@@ -17,7 +17,7 @@ import { CameraRig } from "../render/camera";
 import { buildLotMesh, lotWalls, WALL_T, type WallView } from "../render/lotView";
 import { col, MeshBuilder, v3, type V3 } from "../render/meshBuilder";
 import { buildRoof } from "../render/roofs";
-import { buildForest, buildSurroundings, buildTerrainMesh, updateTerrainMesh } from "../render/scenery";
+import { buildForest, buildSurroundings, buildTerrainMesh, disposeGroup, updateTerrainMesh } from "../render/scenery";
 import { buildStair } from "../render/stairs";
 import { captureBlueprint, planPlaceBlueprint, STARTERS, type Blueprint } from "../core/blueprints";
 import type { ObjectDef } from "../core/objectDefs";
@@ -32,13 +32,41 @@ import { planPaths, tileRun } from "../core/paths";
 import { buildPathMesh } from "../render/paths";
 import { buildLotObjects } from "../render/objectsView";
 import { COMMONS, type BizSettings } from "../core/world";
+import { MX0, MX1, MZ0 } from "../core/mountain";
+import { planSellTrail, planTrail, planTrailSettings, trailAt, type P2, type TrailChange, type TrailStats } from "../core/trails";
+import { liftAt, liftStats, planLift, planRenameLift, planSellLift, type LiftStats } from "../core/lifts";
+import { skiNetwork, type SkiNetwork } from "../core/skiNetwork";
+import { buildLift, buildMountainForest, buildMountainMesh, buildTrail } from "../render/mountain";
 
-export type Mode = "village" | "lot";
+export type Mode = "village" | "lot" | "mountain";
 export type ToolId =
   | "select" | "wall" | "room" | "floor" | "paint" | "door" | "window" | "stairs" | "roof" | "terrain" | "sell" | "eyedropper"
-  | "buy" | "hand" | "blueprint" | "capture" | "path";
+  | "buy" | "hand" | "blueprint" | "capture" | "path" | "trail" | "lift";
 export type Panel = "build" | "buy" | "blueprints" | "rooms" | "business";
 export type VillagePanel = "lots" | "paths" | "outdoor" | "business";
+export type MountainPanel = "trails" | "lifts" | "network";
+export interface TrailRow {
+  id: string;
+  name: string;
+  stats: TrailStats;
+  groom: boolean;
+  snow: boolean;
+  glade: boolean;
+  width: number;
+  override: boolean;
+  from: string[];
+  to: string[];
+  issues: number;
+}
+export interface LiftRow {
+  id: string;
+  name: string;
+  def: string;
+  stats: LiftStats;
+  down: string[];
+  up: string[];
+  issues: number;
+}
 
 export interface RoomRow {
   id: string;
@@ -90,6 +118,14 @@ export interface UIState {
   pathWidth: number;
   businesses: Business[]; // on the active lot (lot mode) or the whole village
   bizFocus: string | null; // business key highlighted in the panel
+  mtnPanel: MountainPanel;
+  trailWidth: number;
+  trailGlade: boolean;
+  liftBase: P2 | null; // lift tool: bottom station placed, waiting for the top
+  skiFocus: { kind: "trail" | "lift"; id: string } | null;
+  trailRows: TrailRow[];
+  liftRows: LiftRow[];
+  skiIssues: SkiNetwork["issues"];
 }
 
 const DEFAULT_ITEM: Record<ToolId, string | null> = {
@@ -110,6 +146,8 @@ const DEFAULT_ITEM: Record<ToolId, string | null> = {
   blueprint: null,
   capture: null,
   path: "path-cobble",
+  trail: null,
+  lift: "double",
 };
 
 export const money = (n: number) => (n < 0 ? "-" : "") + "$" + Math.abs(Math.round(n)).toLocaleString("en-US");
@@ -150,6 +188,12 @@ export class Game {
   private pathMesh: THREE.Mesh | null = null;
   private bizLabels: { el: HTMLDivElement; x: number; z: number; lotId: number; top: number | null }[] = [];
   private bizTimer = 0;
+  private mountainMesh!: THREE.Group;
+  private mountainForest: THREE.Group | null = null;
+  private villageForest: THREE.Group | null = null;
+  private skiMesh: THREE.Mesh | null = null;
+  private skiStroke: P2[] | null = null;
+  private skiLabels: { el: HTMLDivElement; x: number; y: number; z: number }[] = [];
   state: UIState;
 
   constructor(readonly canvas: HTMLCanvasElement, world?: World) {
@@ -165,6 +209,7 @@ export class Game {
     this.rig.groundHeight = (x, z) => {
       const lot = this.activeLot();
       if (lot) return levelBase(lot, this.state.level);
+      if (this.state?.mode === "mountain") return this.world.heightAt(x, z);
       return this.world.terrain.heightAt(Math.max(0, Math.min(255, x)), Math.max(0, Math.min(255, z)));
     };
     const start = this.world.lots.find((l) => l.owned)!;
@@ -207,11 +252,23 @@ export class Game {
       pathWidth: 2,
       businesses: [],
       bizFocus: null,
+      mtnPanel: "trails",
+      trailWidth: 20,
+      trailGlade: false,
+      liftBase: null,
+      skiFocus: null,
+      trailRows: [],
+      liftRows: [],
+      skiIssues: [],
     };
     this.setupScene();
     this.world.onChange((kinds, lots) => {
       if (kinds.has("terrain")) updateTerrainMesh(this.terrainMesh, this.world);
       if (kinds.has("paths") || kinds.has("terrain")) this.rebuildPaths();
+      if (kinds.has("trails") || kinds.has("lifts")) {
+        this.rebuildSki();
+        this.refreshSki();
+      }
       for (const id of lots) this.rebuildLot(id);
       this.refreshLotLines();
       this.syncState();
@@ -224,6 +281,7 @@ export class Game {
     window.addEventListener("resize", () => this.resize());
     this.renderer.setAnimationLoop(() => this.frame());
     this.refreshBusinesses();
+    this.refreshSki();
   }
 
   // ------------------------------------------------------------------ store
@@ -259,6 +317,10 @@ export class Game {
   setTool(tool: ToolId, item?: string | null): void {
     if (tool !== "hand") this.dropHeld();
     this.clearPlan();
+    if (this.state.mode === "mountain") {
+      this.set({ tool, item: item !== undefined ? item : DEFAULT_ITEM[tool], liftBase: null });
+      return;
+    }
     const panel: Panel =
       this.state.mode === "village"
         ? this.state.panel
@@ -402,6 +464,7 @@ export class Game {
     this.refreshBusinesses();
   }
   exitToVillage(): void {
+    if (this.state.mode === "mountain") return this.leaveMountain();
     const id = this.state.lotId;
     this.dropHeld();
     this.clearPlan();
@@ -422,6 +485,130 @@ export class Game {
     this.set({ villagePanel: "lots", bizFocus: null });
     this.refreshBusinesses();
   }
+  // ------------------------------------------------------------------ mountain: actions
+  enterMountain(): void {
+    if (this.state.mode === "lot") this.exitToVillage();
+    this.clearPlan();
+    this.set({ mode: "mountain", tool: this.state.mtnPanel === "lifts" ? "lift" : this.state.mtnPanel === "trails" ? "trail" : "select", item: this.state.mtnPanel === "lifts" ? this.state.item && this.world.catalog.lifts.some((l) => l.id === this.state.item) ? this.state.item : "double" : null, liftBase: null, lotId: null });
+    this.rig.bounds = { x0: MX0 + 60, z0: MZ0 + 40, x1: MX1 - 60, z1: 120 };
+    this.rig.minDist = 20;
+    this.rig.maxDist = 900;
+    // look up the mountain from the village (north), low enough to see the slopes rise
+    this.rig.setYaw(0);
+    this.rig.pitch = 0.5;
+    this.rig.focus(128, -175, 720);
+    this.refreshLotLines();
+    for (const l of this.bizLabels) l.el.style.display = "none";
+    this.refreshSki();
+  }
+  leaveMountain(): void {
+    this.clearPlan();
+    this.set({ mode: "village", tool: "select", item: null, liftBase: null, skiFocus: null });
+    this.rig.bounds = { x0: 0, z0: 0, x1: 256, z1: 256 };
+    this.rig.minDist = 8;
+    this.rig.maxDist = 320;
+    this.rig.setYaw(Math.PI / 4);
+    this.rig.pitch = 0.75;
+    this.rig.focus(128, 140, 300);
+    this.refreshSki();
+    this.refreshBusinesses();
+  }
+  setMtnPanel(panel: MountainPanel): void {
+    this.clearPlan();
+    const tool: ToolId = panel === "trails" ? "trail" : panel === "lifts" ? "lift" : "select";
+    this.set({ mtnPanel: panel, tool, item: tool === "lift" ? (this.world.catalog.lifts.some((l) => l.id === this.state.item) ? this.state.item : "double") : null, liftBase: null });
+  }
+  setTrailWidth(n: number): void {
+    this.set({ trailWidth: n, tool: "trail" });
+  }
+  setTrailGlade(on: boolean): void {
+    this.set({ trailGlade: on, tool: "trail" });
+  }
+  setTrailSettings(id: string, change: TrailChange): void {
+    const p = planTrailSettings(this.world, id, change);
+    if (p.cmd) this.exec(p.cmd);
+    else if (p.issues[0] && p.issues[0] !== "No change.") this.toast(p.issues[0]);
+  }
+  renameLift(id: string, name: string): void {
+    const p = planRenameLift(this.world, id, name);
+    if (p.cmd) this.exec(p.cmd);
+  }
+  sellSki(kind: "trail" | "lift", id: string): void {
+    const p = kind === "trail" ? planSellTrail(this.world, id) : planSellLift(this.world, id);
+    if (p.cmd && this.exec(p.cmd)) {
+      this.set({ skiFocus: null });
+      this.toast(`${p.cmd.label} (refund ${money(-p.cost)})`);
+    }
+  }
+  focusSki(kind: "trail" | "lift", id: string): void {
+    this.set({ skiFocus: { kind, id }, mtnPanel: kind === "trail" ? "trails" : "lifts" });
+    const t = kind === "trail" ? this.world.trails.get(id)?.points[0] : this.world.lifts.get(id)?.base;
+    if (t && this.state.mode === "mountain") this.rig.focus(t.x, t.z + 120, Math.max(this.rig.dist, 260));
+  }
+  /** Rows, network issues and floating labels for the mountain panels. */
+  refreshSki(): void {
+    const net = skiNetwork(this.world);
+    const count = (k: "trailId" | "liftId", id: string) => net.issues.filter((i) => i[k] === id && i.severity !== "tip").length;
+    const trailRows: TrailRow[] = [...this.world.trails.values()].map((t) => ({
+      id: t.id,
+      name: t.name,
+      stats: net.stats.get(t.id)!,
+      groom: t.groom,
+      snow: t.snow,
+      glade: t.glade,
+      width: t.width,
+      override: !!t.rating,
+      from: net.trailLinks.get(t.id)!.from,
+      to: net.trailLinks.get(t.id)!.to,
+      issues: count("trailId", t.id),
+    }));
+    const liftRows: LiftRow[] = [...this.world.lifts.values()].map((l) => ({
+      id: l.id,
+      name: l.name,
+      def: l.def,
+      stats: liftStats(this.world, this.world.catalog.lift(l.def), l.base, l.top, l.towers),
+      down: net.liftLinks.get(l.id)!.down,
+      up: net.liftLinks.get(l.id)!.up,
+      issues: count("liftId", l.id),
+    }));
+    const focus = this.state.skiFocus;
+    const stillThere = focus && (focus.kind === "trail" ? this.world.trails.has(focus.id) : this.world.lifts.has(focus.id));
+    this.set({ trailRows, liftRows, skiIssues: net.issues, skiFocus: stillThere ? focus : null });
+    for (const l of this.skiLabels) l.el.remove();
+    this.skiLabels = [];
+    if (this.state.mode !== "mountain") return;
+    const sym: Record<string, string> = { circle: "●", square: "■", diamond: "◆", "double-diamond": "◆◆" };
+    for (const r of trailRows) {
+      const t = this.world.trails.get(r.id)!;
+      const rating = this.world.catalog.rating(r.stats.rating);
+      const el = document.createElement("div");
+      el.className = "ski-label trail " + rating.id + (r.issues ? " warn" : "");
+      el.dataset.testid = "ski-label";
+      el.innerHTML = `<b style="color:${rating.id === "black" || rating.id === "double" ? "#111" : rating.color}">${sym[rating.sign]}</b> ${escapeHtml(t.name)}${r.issues ? ' <b class="badge warn">⚠</b>' : ""}`;
+      el.onclick = () => this.focusSki("trail", r.id);
+      this.labelBox.appendChild(el);
+      const p = t.points[Math.floor(t.points.length / 2)]; // halfway down, clear of the busy top station
+      this.skiLabels.push({ el, x: p.x, y: this.world.heightAt(p.x, p.z) + 6, z: p.z });
+    }
+    for (const r of liftRows) {
+      const l = this.world.lifts.get(r.id)!;
+      const el = document.createElement("div");
+      el.className = "ski-label lift" + (r.issues ? " warn" : "");
+      el.dataset.testid = "ski-label";
+      el.innerHTML = `🚡 ${escapeHtml(l.name)}${r.issues ? ' <b class="badge warn">⚠</b>' : ""}`;
+      el.onclick = () => this.focusSki("lift", r.id);
+      this.labelBox.appendChild(el);
+      this.skiLabels.push({ el, x: l.base.x, y: this.world.heightAt(l.base.x, l.base.z) + 10, z: l.base.z });
+    }
+  }
+  /** Test/debug hook: screen position of a world point on the ground (mountain or village). */
+  worldToScreen(x: number, z: number, h = 0): { x: number; y: number } {
+    this.rig.settle();
+    const v = new THREE.Vector3(x, this.world.heightAt(x, z) + h, z).project(this.rig.camera);
+    const r = this.canvas.getBoundingClientRect();
+    return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+  }
+
   autoRoof(): void {
     const lot = this.activeLot();
     if (!lot || !this.state.item) return;
@@ -478,14 +665,49 @@ export class Game {
     this.terrainMesh = buildTerrainMesh(this.world);
     const sur = buildSurroundings(this.world.terrain, this.world.seed);
     const forest = buildForest(this.world);
-    this.scenery = [sur, forest];
-    s.add(this.terrainMesh, sur, forest);
+    this.villageForest = forest;
+    this.mountainMesh = buildMountainMesh(this.world);
+    this.scenery = [sur, forest, this.mountainMesh];
+    s.add(this.terrainMesh, sur, forest, this.mountainMesh);
     this.lotLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9 }));
     s.add(this.lotLines, this.lotFill, this.ghost);
     this.refreshLotLines();
     for (const l of this.world.lots) this.rebuildLot(l.id);
     this.rebuildLot(COMMONS);
     this.rebuildPaths();
+    this.rebuildSki();
+  }
+
+  // ------------------------------------------------------------------ mountain: meshes
+  /** Trails, lifts and both forests (trees are cleared along runs and lift lines). */
+  private rebuildSki(): void {
+    if (this.skiMesh) {
+      this.scene.remove(this.skiMesh);
+      this.skiMesh.geometry.dispose();
+      this.skiMesh = null;
+    }
+    const mb = new MeshBuilder();
+    for (const t of this.world.trails.values()) buildTrail(mb, this.world, t);
+    for (const l of this.world.lifts.values()) buildLift(mb, this.world, l);
+    if (!mb.empty) {
+      this.skiMesh = new THREE.Mesh(mb.geometry(), this.lotMat);
+      this.skiMesh.castShadow = this.skiMesh.receiveShadow = true;
+      this.skiMesh.name = "ski";
+      this.scene.add(this.skiMesh);
+    }
+    for (const which of ["mountain", "village"] as const) {
+      const old = which === "mountain" ? this.mountainForest : this.villageForest;
+      if (old) {
+        this.scene.remove(old);
+        disposeGroup(old);
+        this.scenery = this.scenery.filter((o) => o !== old);
+      }
+      const f = which === "mountain" ? buildMountainForest(this.world) : buildForest(this.world);
+      if (which === "mountain") this.mountainForest = f;
+      else this.villageForest = f;
+      this.scene.add(f);
+      this.scenery.push(f);
+    }
   }
 
   private resize(): void {
@@ -769,9 +991,18 @@ export class Game {
         y = levelBase(lot, lv) + LEVEL_HEIGHT + (lv === l.top ? 2.2 : 0.6);
       } else y = this.world.terrain.heightAt(l.x, l.z) + 2.6;
       v0.set(l.x, y, l.z).project(this.rig.camera);
-      const off = v0.z > 1 || Math.abs(v0.x) > 1.05 || Math.abs(v0.y) > 1.05;
+      const off = v0.z > 1 || Math.abs(v0.x) > 1.05 || Math.abs(v0.y) > 1.05 || this.state.mode === "mountain";
       l.el.style.display = off ? "none" : "";
       const sy = Math.max(r0.top + 72, r0.top + ((1 - v0.y) / 2) * r0.height); // never under the top bar
+      l.el.style.transform = `translate(${r0.left + ((v0.x + 1) / 2) * r0.width}px, ${sy}px) translate(-50%, -100%)`;
+    }
+    const clickable = this.state.tool === "select" ? "auto" : "none"; // labels mustn't swallow a trail stroke or lift click
+    for (const l of this.skiLabels) {
+      v0.set(l.x, l.y, l.z).project(this.rig.camera);
+      const off = v0.z > 1 || Math.abs(v0.x) > 1.05 || Math.abs(v0.y) > 1.05;
+      l.el.style.display = off ? "none" : "";
+      l.el.style.pointerEvents = clickable;
+      const sy = Math.max(r0.top + 72, r0.top + ((1 - v0.y) / 2) * r0.height);
       l.el.style.transform = `translate(${r0.left + ((v0.x + 1) / 2) * r0.width}px, ${sy}px) translate(-50%, -100%)`;
     }
     if (!this.labels.length) return;
@@ -805,6 +1036,12 @@ export class Game {
   private pickTerrain(e: Ptr): THREE.Vector3 | null {
     this.raycaster.setFromCamera(this.ndc(e), this.rig.camera);
     const hits = this.raycaster.intersectObject(this.terrainMesh);
+    return hits.length ? hits[0].point : null;
+  }
+  /** Ground under the cursor anywhere: the mountain or the village terrain. */
+  private pickGround(e: Ptr): THREE.Vector3 | null {
+    this.raycaster.setFromCamera(this.ndc(e), this.rig.camera);
+    const hits = this.raycaster.intersectObjects([this.mountainMesh, this.terrainMesh], true);
     return hits.length ? hits[0].point : null;
   }
   private pickLot(e: Ptr): Lot | null {
@@ -886,6 +1123,10 @@ export class Game {
         }
       }
       this.drag = { button: e.button, x: e.clientX, y: e.clientY, start, startTile, startF, moved: false };
+      if (this.state.mode === "mountain" && e.button === 0 && this.state.tool === "trail") {
+        const p = this.pickGround(e);
+        this.skiStroke = p ? [{ x: p.x, z: p.z }] : null;
+      }
       if (lot && e.button === 0 && (this.state.tool === "paint" || this.state.tool === "sell")) this.drag.side = this.pickWall(e, lot)?.side;
       if (lot && e.button === 0 && this.state.tool === "terrain" && startF && !(e.ctrlKey || e.metaKey)) this.beginStroke(lot, startF);
     });
@@ -910,6 +1151,7 @@ export class Game {
       this.drag = null;
       if (!d || d.button !== 0) return;
       if (this.stroke) return this.endStroke(e);
+      if (this.state.mode === "mountain") return this.clickMountain(e, d);
       if (e.ctrlKey || e.metaKey || this.state.tool === "eyedropper") return this.eyedrop(e);
       this.click(e, d);
     });
@@ -953,12 +1195,20 @@ export class Game {
         if (this.state.held) {
           this.dropHeld();
           this.clearPlan();
+        } else if (this.state.mode === "mountain") {
+          if (this.state.liftBase) {
+            this.set({ liftBase: null });
+            this.clearPlan();
+          } else if (this.state.tool !== "select") this.setMtnPanel("network");
+          else this.leaveMountain();
         } else if (this.state.mode === "lot" && this.state.tool === "select") this.exitToVillage();
         else if (this.state.mode === "village") this.setVillagePanel("lots");
         else this.setTool("select");
+      } else if (k === "m" && this.state.mode !== "lot") {
+        this.state.mode === "mountain" ? this.leaveMountain() : this.enterMountain();
       } else if (k === "tab") {
         e.preventDefault();
-        if (this.state.mode === "lot") this.exitToVillage();
+        if (this.state.mode !== "village") this.exitToVillage();
         else if (this.state.lotId) {
           if (this.world.lot(this.state.lotId)?.owned) this.enterLot(this.state.lotId);
           else this.toast("Buy this lot first, then you can build on it.");
@@ -978,7 +1228,7 @@ export class Game {
   private showPlan(plan: Plan | null, e: Ptr, extra: (bad: boolean) => void = () => {}): void {
     this.plan = plan;
     this.ghost.clear();
-    const lot = this.activeLot() ?? (this.state.mode === "village" ? this.world.commons : null);
+    const lot = this.activeLot() ?? (this.state.mode !== "lot" ? this.world.commons : null);
     if (!plan || !lot) {
       this.set({ preview: null });
       return;
@@ -1075,6 +1325,7 @@ export class Game {
 
   private hover(e: Ptr): void {
     const st = this.state;
+    if (st.mode === "mountain") return this.hoverMountain(e);
     if (st.mode === "village") {
       if (st.tool === "path" || st.tool === "buy" || (st.tool === "sell" && st.villagePanel !== "lots")) return this.hoverVillage(e);
       const l = this.pickLot(e);
@@ -1312,6 +1563,102 @@ export class Game {
       }
       default:
         this.clearPlan();
+    }
+  }
+
+  // ------------------------------------------------------------------ mountain tools: trails, lifts, selling
+  private hoverMountain(e: Ptr): void {
+    const st = this.state;
+    const p = this.pickGround(e);
+    if (!p) return this.clearPlan();
+    const here = { x: p.x, z: p.z };
+    if (st.tool === "trail") {
+      const stroke = this.skiStroke;
+      if (stroke && this.drag?.button === 0) {
+        const last = stroke[stroke.length - 1];
+        if (Math.hypot(here.x - last.x, here.z - last.z) >= 3) stroke.push(here);
+        if (stroke.length < 2) return;
+        const plan = planTrail(this.world, stroke, { width: st.trailWidth, glade: st.trailGlade });
+        this.showPlan(plan, e, (bad) => {
+          if (plan.trail) this.ghostMesh((mb) => buildTrail(mb, this.world, plan.trail!, { ghost: bad ? "#e5534b" : this.world.catalog.rating(plan.stats!.rating).color }));
+        });
+        if (plan.stats && plan.cmd) {
+          const r = this.world.catalog.rating(plan.stats.rating);
+          this.set({ preview: { x: e.clientX, y: e.clientY, text: `${r.name} (${Math.round(plan.stats.p90)}°) · ${Math.round(plan.stats.length)} m · ${money(plan.cost)}`, bad: plan.cost > this.world.money } });
+        }
+        return;
+      }
+      this.set({ preview: { x: e.clientX, y: e.clientY, text: "Drag down the slope to paint a trail", bad: false } });
+      return;
+    }
+    if (st.tool === "lift" && st.item) {
+      if (!st.liftBase) {
+        this.ghost.clear();
+        this.set({ preview: { x: e.clientX, y: e.clientY, text: "Click to place the bottom station", bad: false } });
+        return;
+      }
+      const plan = planLift(this.world, st.item, st.liftBase, here);
+      this.showPlan(plan, e, (bad) => plan.lift && this.ghostMesh((mb) => buildLift(mb, this.world, plan.lift!, { ghost: bad ? "#e5534b" : "#59c27a" })));
+      if (plan.cmd && plan.stats)
+        this.set({ preview: { x: e.clientX, y: e.clientY, text: `${Math.round(plan.stats.length)} m, rises ${Math.round(plan.stats.rise)} m · ${plan.stats.towers} towers · ${money(plan.cost)}`, bad: plan.cost > this.world.money } });
+      return;
+    }
+    if (st.tool === "sell" || st.tool === "select") {
+      const l = liftAt(this.world, here);
+      const t = l ? undefined : trailAt(this.world, here);
+      if (!l && !t) return this.clearPlan();
+      if (st.tool === "select") {
+        this.ghost.clear();
+        this.set({ preview: { x: e.clientX, y: e.clientY, text: l ? l.name : t!.name, bad: false } });
+        return;
+      }
+      const plan = l ? planSellLift(this.world, l.id) : planSellTrail(this.world, t!.id);
+      this.showPlan(plan, e, () => this.ghostMesh((mb) => (l ? buildLift(mb, this.world, l, { ghost: "#e5534b" }) : buildTrail(mb, this.world, t!, { ghost: "#e5534b" }))));
+    }
+  }
+  private clickMountain(e: PointerEvent, d: { moved: boolean }): void {
+    const st = this.state;
+    const p = this.pickGround(e);
+    if (st.tool === "trail") {
+      const stroke = this.skiStroke;
+      this.skiStroke = null;
+      const plan = this.plan;
+      this.clearPlan();
+      if (!stroke || stroke.length < 2 || !d.moved) return this.toast("Drag down the slope to paint a trail.");
+      if (plan?.cmd) {
+        if (this.exec(plan.cmd)) this.toast(`${plan.cmd.label}: ${money(plan.cost)}`);
+      } else if (plan?.issues.length) this.toast(plan.issues[0]);
+      return;
+    }
+    if (!p) return;
+    const here = { x: p.x, z: p.z };
+    if (st.tool === "lift" && st.item) {
+      if (!st.liftBase) {
+        this.set({ liftBase: here });
+        return;
+      }
+      const plan = planLift(this.world, st.item, st.liftBase, here);
+      if (plan.cmd) {
+        if (this.exec(plan.cmd)) {
+          this.set({ liftBase: null });
+          this.toast(`${plan.cmd.label}: ${money(plan.cost)}`);
+          this.clearPlan();
+        }
+      } else this.toast(plan.issues[0] ?? "Can't build a lift there.");
+      return;
+    }
+    if (st.tool === "sell") {
+      const plan = this.plan;
+      if (plan?.cmd) this.exec(plan.cmd);
+      this.clearPlan();
+      this.hoverMountain(e);
+      return;
+    }
+    if (st.tool === "select" && !d.moved) {
+      const l = liftAt(this.world, here);
+      const t = l ? undefined : trailAt(this.world, here);
+      if (l) this.focusSki("lift", l.id);
+      else if (t) this.focusSki("trail", t.id);
     }
   }
 

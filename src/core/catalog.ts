@@ -9,6 +9,8 @@ import groundData from "../../data/ground.json";
 import roomTypeData from "../../data/roomTypes.json";
 import businessData from "../../data/businesses.json";
 import pathData from "../../data/paths.json";
+import liftData from "../../data/lifts.json";
+import trailData from "../../data/trails.json";
 import { validateObjects, type ObjectDef, type ObjSwatch, type RoomTypeDef } from "./objectDefs";
 
 // every data/objects/*.json file contributes objects (sorted by file name for a stable catalog order)
@@ -96,6 +98,55 @@ export interface BusinessDef {
   excludes: string[];
   tiers?: { name: string; minQuality: number; withAny?: string[] }[];
 }
+export interface LiftDef {
+  id: string;
+  name: string;
+  kind: "carpet" | "surface" | "chair" | "gondola";
+  desc: string;
+  seats: number;
+  capacity: number; // riders per hour
+  speed: number; // m/s along the cable
+  loadTime: number; // s spent in the two stations
+  minLength: number;
+  maxLength: number; // m along the ground (horizontal)
+  maxRise: number;
+  maxSlope: number; // degrees, average for chairs/gondolas, everywhere for carpets and surface lifts
+  towerSpacing: number;
+  clearance: number; // min cable height above the snow (m)
+  towerMax: number;
+  corridor: number; // cleared width (m)
+  price: number;
+  pricePerM: number;
+  pricePerTower: number;
+  upkeep: number; // per day (charged from M6)
+  station: [number, number]; // width across the line, depth along it (m)
+  colors: { station: string; cable: string; carrier: string; tower: string };
+}
+export interface TrailRating {
+  id: "green" | "blue" | "black" | "double";
+  name: string;
+  maxSlope: number;
+  sign: "circle" | "square" | "diamond" | "double-diamond";
+  color: string;
+}
+export interface TrailData {
+  ratings: TrailRating[];
+  rules: {
+    percentile: number;
+    narrowWidth: number;
+    narrowBonus: number;
+    gladeBonus: number;
+    minWidth: number;
+    maxWidth: number;
+    minLength: number;
+    minDrop: number;
+    climbTolerance: number;
+    connectRadius: number;
+  };
+  costs: { clearOpen: number; clearForest: number; snowGun: number; snowGunSpacing: number; groomPerM2: number };
+  widths: number[];
+  names: string[];
+}
 export interface PathDef {
   id: string;
   name: string;
@@ -173,6 +224,8 @@ export interface CatalogData {
   businesses: BusinessDef[];
   roles: StaffRole[];
   paths: PathDef[];
+  lifts: LiftDef[];
+  trails: TrailData;
 }
 
 export interface Catalog extends CatalogData {
@@ -183,6 +236,8 @@ export interface Catalog extends CatalogData {
   business(id: string): BusinessDef;
   role(id: string): StaffRole;
   path(id: string): PathDef;
+  lift(id: string): LiftDef;
+  rating(id: string): TrailRating;
   wallStyle(id: string): WallStyle;
   floor(id: string): FloorCovering;
   opening(id: string): OpeningDef;
@@ -221,6 +276,8 @@ const defaultData = (): CatalogData => ({
   businesses: businessData.businesses as unknown as BusinessDef[],
   roles: businessData.roles as StaffRole[],
   paths: pathData.paths as PathDef[],
+  lifts: liftData.lifts as LiftDef[],
+  trails: trailData as TrailData,
 });
 
 export function makeCatalog(overrides: Partial<CatalogData> = {}): Catalog {
@@ -247,6 +304,8 @@ export function makeCatalog(overrides: Partial<CatalogData> = {}): Catalog {
     business: idx(d.businesses, "business"),
     role: idx(d.roles, "staff role"),
     path: idx(d.paths, "path"),
+    lift: idx(d.lifts, "lift"),
+    rating: idx(d.trails.ratings, "trail rating"),
     objLook(ref) {
       const r = parseRef(ref);
       const def = object(r.id);
@@ -371,6 +430,20 @@ export function validateCatalog(c: Catalog): string[] {
     if (b.price && !(b.price.min <= b.price.base && b.price.base <= b.price.max)) errs.push(`${w}: price base must be within min..max`);
     if (!(b.hours[0] >= 0 && b.hours[1] <= 24 && b.hours[0] < b.hours[1])) errs.push(`${w}: bad hours`);
   }
+  // lifts and trails
+  dupes(c.lifts, "lifts");
+  for (const l of c.lifts) {
+    const w = `lift ${l.id}`;
+    if (!["carpet", "surface", "chair", "gondola"].includes(l.kind)) errs.push(`${w}: bad kind`);
+    if (!(l.minLength > 0 && l.minLength < l.maxLength)) errs.push(`${w}: lengths`);
+    if (!(l.capacity > 0 && l.speed > 0 && l.seats > 0)) errs.push(`${w}: capacity/speed/seats`);
+    if (l.kind !== "carpet" && !(l.towerSpacing > 0 && l.clearance > 0 && l.towerMax > l.clearance)) errs.push(`${w}: towers`);
+    if (!Object.values(l.colors).every((v) => HEX.test(v))) errs.push(`${w}: colours`);
+  }
+  const r = c.trails.ratings;
+  for (let i = 1; i < r.length; i++) if (!(r[i].maxSlope > r[i - 1].maxSlope)) errs.push("trail ratings must get steeper in order");
+  if (c.trails.names.length < 10) errs.push("trails: need at least 10 names");
+  if (new Set(c.trails.names).size !== c.trails.names.length) errs.push("trails: duplicate names");
   for (const p of c.paths) if (![p.color, p.alt, p.edge].every((v) => HEX.test(v)) || !(p.price > 0)) errs.push(`path ${p.id}: colours/price`);
   return errs;
 }
