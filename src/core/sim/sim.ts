@@ -4,11 +4,12 @@
 // and the caches here (nav graph, flow fields, places, ski graph) are rebuilt from the world when it changes.
 import type { NeedId } from "../catalog";
 import type { World } from "../world";
-import { book, dailyCosts, type DailyCosts } from "./economy";
-import { Nav, nearestWalkable, nodeOf, type NavGraph } from "./nav";
+import { book, dailyCosts } from "./economy";
+import { hasFloor, Nav, nearestWalkable, nodeOf, type NavGraph } from "./nav";
 import { buildPlaces, type Place, type Service } from "./places";
 import { Rng } from "./rng";
 import { afterTrail, buildSkiGraph, chooseBranch, chooseLift, chooseTrail, liftPoint, liftSuits, liftTrailStart, trailPoint, type SkiGraph } from "./skiNav";
+import { breakdownChance, defaultOps, emptySeasonReport, filterGraph, finishControl, firstWeather, morningSnow, newLiftOps, nightlyLiftCare, passBuyers, rollWeather, seasonDate, weatherClosures } from "./weather";
 import { emptyLedger, type Activity, type ArchetypeId, type Guest, type Intent, type Needs, type SimState, type Skill } from "./types";
 
 export const NEEDS: NeedId[] = ["energy", "hunger", "warmth", "fun", "bathroom", "shopping"];
@@ -57,6 +58,8 @@ interface Caches {
   ski: SkiGraph;
   version: number;
   exit: number;
+  /** per nav node: 1 = indoors on the ground floor (a floored tile) */
+  inside: Uint8Array;
 }
 
 export class Sim {
@@ -64,14 +67,14 @@ export class Sim {
   private c: Caches | null = null;
   private rng: Rng;
   private acc = 0;
-  private costs: Partial<DailyCosts> = {};
+  private condV = 0; // bumps when closures change (weather, breakdowns, avalanche control)
+  private openG: { key: string; g: SkiGraph } | null = null;
   /** guests by id, rebuilt lazily */
   private index = new Map<number, Guest>();
   constructor(readonly world: World, public state: SimState) {
     this.nav = new Nav(world, 48);
     this.rng = new Rng(state.rng);
     world.sim = state; // saved with the world
-    if (state.tick > 0) this.costs = dailyCosts(world);
   }
 
   get eco() {
@@ -93,9 +96,29 @@ export class Sim {
     const v = this.world.placesVersion * 1e6 + this.world.navVersion;
     if (!this.c || this.c.version !== v) {
       const places = buildPlaces(this.world, g);
-      this.c = { places, byId: new Map(places.map((p) => [p.id, p])), ski: buildSkiGraph(this.world), version: v, exit: this.findExit(g) };
+      const inside = new Uint8Array(g.count);
+      for (let i = 0; i < g.count; i++) if (g.level[i] !== 0 || hasFloor(this.world, 0, g.x[i], g.y[i])) inside[i] = 1;
+      this.c = { places, byId: new Map(places.map((p) => [p.id, p])), ski: buildSkiGraph(this.world), version: v, exit: this.findExit(g), inside };
     }
     return this.c;
+  }
+  /** Today's ski graph for choices: closed runs and stopped lifts left out. */
+  openSki(): SkiGraph {
+    const c = this.caches();
+    const key = `${c.version}:${this.condV}`;
+    if (!this.openG || this.openG.key !== key) {
+      const s = this.state;
+      const ct = new Set(Object.entries(s.snow ?? {}).filter(([, v]) => v.closed).map(([k]) => k));
+      for (const t of this.world.trails.values()) if (t.closed) ct.add(t.id);
+      const cl = new Set(Object.entries(s.liftOps ?? {}).filter(([, v]) => v.closed || v.broken).map(([k]) => k));
+      this.openG = { key, g: filterGraph(c.ski, ct, cl) };
+    }
+    return this.openG.g;
+  }
+  private alert(kind: NonNullable<SimState["alerts"]>[number]["kind"], text: string, bad: boolean): void {
+    const s = this.state;
+    (s.alerts ??= []).push({ t: s.day * 1440 + Math.round(this.minute()), kind, text, bad });
+    if (s.alerts.length > 40) s.alerts.shift();
   }
   places(): Place[] {
     return this.caches().places;
@@ -146,7 +169,7 @@ export class Sim {
   runDays(days: number): void {
     const target = this.state.day + days;
     let guard = 0;
-    while (this.state.day < target && guard++ < 1e6) this.step();
+    while (this.state.day < target && guard++ < 2e4 * days + 1e5) this.step();
   }
 
   // ---------------------------------------------------------------- one tick
@@ -181,7 +204,26 @@ export class Sim {
         delete s.lifts[id];
         continue;
       }
+      const lo = s.liftOps?.[id];
+      if (lo?.broken && s.tick >= lo.broken.until) {
+        lo.downtime += Math.round(((s.tick - (lo.broken.since ?? s.tick)) * eco.tickSeconds) / 60);
+        lo.broken = null;
+        this.condV++;
+        this.alert("lift", `${lift.name} is running again.`, false);
+      }
+      if (lo?.closed || lo?.broken) {
+        if (ls.queue.length)
+          for (const gid of ls.queue.splice(0)) {
+            const g = this.guest(gid);
+            if (g) (this.think(g, `${lift.name} stopped (${lo.closed ?? "broken down"})`, -1, "lift breakdowns", lo.broken ? -5 : -2), (g.act = { k: "idle", until: s.tick }), this.toVillage(g, c, g.x, g.z));
+          }
+        continue;
+      }
       const open = minute >= eco.day.liftsOpen && minute < eco.day.liftsClose;
+      if (open && lo && ls.rides > 0) {
+        const age = Math.max(0, (s.season?.year ?? 1) - lo.built);
+        if (this.rng.chance(breakdownChance(this.world.catalog.weather, s.ops!, lo, age, eco.tickSeconds))) this.breakDown(id, lift.name, lo);
+      }
       if (!open) {
         if (ls.queue.length && minute >= eco.day.liftsClose)
           for (const gid of ls.queue.splice(0)) {
@@ -204,9 +246,14 @@ export class Sim {
       }
       if (!ls.queue.length) ls.board = Math.min(ls.board, 1);
     }
+    const W = this.world.catalog.weather;
+    if (s.snow && minute < W.avalanche.openAt && this.minute() + (eco.tickSeconds / 60) >= W.avalanche.openAt) {
+      const n = finishControl(s.snow);
+      if (n) (this.condV++, this.alert("avalanche", `Avalanche control done: ${n} run${n > 1 ? "s" : ""} open.`, false));
+    }
     // running costs are paid as the day goes (wages, lift power, upkeep), so the money ticks down between sales
     const dayTicks = ((eco.day.close - eco.day.open) * 60) / eco.tickSeconds;
-    for (const [k, v] of Object.entries(this.costs)) this.spend(k === "paths" ? "buildings" : k, (v ?? 0) / dayTicks);
+    for (const [k, v] of Object.entries(s.dayCosts ?? {})) this.spend(k === "paths" ? "buildings" : k === "maintenance" ? "lifts" : k, (v ?? 0) / dayTicks);
     const onSite = s.guests.reduce((t, g) => t + (g.act.k !== "gone" ? 1 : 0), 0);
     s.today.peak = Math.max(s.today.peak, onSite);
     s.tick++;
@@ -220,7 +267,7 @@ export class Sim {
     const eco = this.eco;
     const c = this.caches();
     s.today = emptyLedger(s.day);
-    this.costs = dailyCosts(this.world);
+    this.state.dayCosts = { ...dailyCosts(this.world) } as Record<string, number>;
     s.using = {};
     for (const ls of Object.values(s.lifts)) (ls.queue = []), (ls.riders = 0), (ls.rides = 0), (ls.board = 0);
     const ticksAt = (min: number) => Math.round(((min - eco.day.open) * 60) / eco.tickSeconds);
@@ -239,15 +286,19 @@ export class Sim {
         g.leaveAt = eco.lodging.checkout + this.rng.range(0, 300);
       }
     }
+    const mult = this.morning();
     // day visitors
     const ar = eco.arrivals;
     const lifts = c.ski.lifts.size,
       trails = c.ski.trails.size;
     let n = ar.base + ar.perStar * s.rating + (lifts ? ar.perLift * lifts + ar.perTrail * trails : ar.noSkiing);
-    n *= 1 + this.rng.range(-ar.jitter, ar.jitter);
+    n *= (1 + this.rng.range(-ar.jitter, ar.jitter)) * mult;
     n = Math.min(ar.maxGuests - s.guests.length, Math.round(n));
     const pend: [number, "day" | "lodging"][] = [];
     for (let i = 0; i < n; i++) pend.push([ticksAt(this.rng.range(ar.window[0], ar.window[1])), "day"]);
+    // season pass holders (they don't buy tickets)
+    const passVisits = Math.round((s.passHolders ?? 0) * this.world.catalog.weather.seasonPass.visitsPerDay * mult);
+    for (let i = 0; i < passVisits && pend.length < ar.maxGuests; i++) pend.push([ticksAt(this.rng.range(ar.window[0], ar.window[1])), "pass" as never]);
     // lodging bookings
     const occ = Math.min(eco.lodging.maxOccupancy, eco.lodging.baseOccupancy + eco.lodging.perStar * s.rating);
     for (const p of c.places)
@@ -282,13 +333,15 @@ export class Sim {
     s.today.lodgers = s.guests.filter((g) => g.act.k === "sleep").length;
     s.today.rooms = occupied;
     s.today.rating = s.rating;
+    this.closeDayM7();
     s.history.push(s.today);
-    if (s.history.length > 60) s.history.shift();
+    if (s.history.length > 130) s.history.shift();
     s.guests = s.guests.filter((g) => g.act.k !== "gone");
     for (const p of Object.keys(s.booked)) if (!s.booked[p].some((id) => this.guest(id))) delete s.booked[p];
     this.index.clear();
     s.day++;
     s.tick = 0;
+    this.nextSeasonDay();
     this.world.touch("sim");
   }
 
@@ -320,6 +373,7 @@ export class Sim {
     const g0 = this.graph();
     const id = s.nextGuest++;
     const lodging = kind.startsWith("lodging|") ? kind.split("|") : null;
+    const pass = kind === "pass";
     const g: Guest = {
       id,
       name: `${r.pick(data.names)} ${r.pick(data.surnames)}`,
@@ -330,7 +384,7 @@ export class Sim {
       needs,
       sat: 60,
       spent: 0,
-      ticket: false,
+      ticket: pass,
       gear: !r.chance(arch.gear),
       arrived: { x: g0.x[exit], y: g0.y[exit] },
       act: { k: "idle", until: s.tick },
@@ -349,7 +403,7 @@ export class Sim {
       (s.booked[g.stay.room] ??= []).push(id);
       s.today.lodgers++;
     } else s.today.arrivals++;
-    this.think(g, g.stay.kind === "lodging" ? "Checking in for a few nights!" : "Here for a day on the mountain", 1);
+    this.think(g, g.stay.kind === "lodging" ? "Checking in for a few nights!" : pass ? "Season pass day!" : "Here for a day on the mountain", 1);
     s.guests.push(g);
     this.index.set(id, g);
     if (exit < 0) this.depart(g);
@@ -368,28 +422,53 @@ export class Sim {
     }
   }
 
-  private decay(g: Guest, c: Caches): void {
+  /** Per-tick need changes for each activity class and place (built once per weather kind; decay tables are data). */
+  private rates: { key: string; table: Map<string, Float64Array> } | null = null;
+  private rateTable(): Map<string, Float64Array> {
+    const kind = this.state.weather?.kind ?? "none";
+    if (this.rates?.key === kind) return this.rates.table;
     const d = this.world.catalog.guests.needs.decayPerMinute;
     const m = this.eco.tickSeconds / 60;
-    const a = g.act.k;
-    const cls = a === "walk" || a === "mwalk" ? "walk" : a === "ski" || a === "slide" ? "ski" : a === "ride" ? "ride" : a === "queue" ? "queue" : a === "use" ? "use" : "idle";
-    if (a === "sleep") return;
-    const inside = a === "use" ? !!c.byId.get(g.act.place)?.biz.building : g.level !== null && g.level !== 0 ? true : g.level === 0 && g.node >= 0 && this.graph().pace[g.node] === this.world.catalog.guests.pace.inside && this.isFloor(g);
-    const where = g.level === null ? "mountain" : inside ? "inside" : "village";
-    for (const k of NEEDS) {
-      const r = d[k];
-      const v = r.all ?? (k === "warmth" ? r[where] : r[cls]) ?? 0;
-      g.needs[k] = clamp(g.needs[k] - v * m);
-    }
-    // satisfaction drifts toward how well needs are met
-    // the worst-met need weighs heavily: a starving guest isn't happy however good the skiing is
-    const vals = NEEDS.map((k) => Math.min(100, g.needs[k] * 1.25));
-    const met = 0.6 * (vals.reduce((t, v) => t + v, 0) / vals.length) + 0.4 * Math.min(...vals);
-    g.sat = clamp(g.sat + (met - g.sat) * 0.002 * this.eco.tickSeconds);
+    const wd = this.state.weather ? this.world.catalog.weather.kinds[this.state.weather.kind].warmthDecay : 1;
+    const table = new Map<string, Float64Array>();
+    for (const cls of ["walk", "ski", "ride", "queue", "use", "idle"])
+      for (const where of ["mountain", "inside", "village"]) {
+        const a = new Float64Array(NEEDS.length);
+        NEEDS.forEach((k, i) => {
+          const r = d[k];
+          let v = r.all ?? (k === "warmth" ? r[where] : r[cls]) ?? 0;
+          if (k === "warmth" && where !== "inside") v *= wd;
+          a[i] = v * m;
+        });
+        table.set(cls + where, a);
+      }
+    this.rates = { key: kind, table };
+    return table;
   }
-  private isFloor(g: Guest): boolean {
-    const gr = this.graph();
-    return g.node >= 0 && gr.level[g.node] === 0 && this.world.floors.has(`0:${gr.x[g.node]}:${gr.y[g.node]}:0`);
+
+  private decay(g: Guest, c: Caches): void {
+    const a = g.act.k;
+    if (a === "sleep") return;
+    const cls = a === "walk" || a === "mwalk" ? "walk" : a === "ski" || a === "slide" ? "ski" : a === "ride" ? "ride" : a === "queue" ? "queue" : a === "use" ? "use" : "idle";
+    let where: string;
+    if (g.level === null) where = "mountain";
+    else if (a === "use") where = c.byId.get((g.act as { place: string }).place)?.biz.building ? "inside" : "village";
+    else where = g.level !== 0 || (g.node >= 0 && c.inside[g.node] === 1) ? "inside" : "village";
+    const r = this.rateTable().get(cls + where)!;
+    const N = g.needs;
+    let sum = 0,
+      min = 100;
+    for (let i = 0; i < NEEDS.length; i++) {
+      const k = NEEDS[i];
+      const v = Math.max(0, Math.min(100, N[k] - r[i]));
+      N[k] = v;
+      const met = Math.min(100, v * 1.25);
+      sum += met;
+      if (met < min) min = met;
+    }
+    // satisfaction drifts toward how well needs are met; the worst-met need weighs heavily
+    const met = 0.6 * (sum / NEEDS.length) + 0.4 * min;
+    g.sat = clamp(g.sat + (met - g.sat) * 0.002 * this.eco.tickSeconds);
   }
 
   // ---------------------------------------------------------------- acting
@@ -450,10 +529,11 @@ export class Sim {
         if (a.t >= 1) {
           const ls = this.state.lifts[a.lift];
           if (ls) ls.riders--;
-          const tr = chooseTrail(c.ski, a.lift, g.skill, () => this.rng.next());
+          const tr = chooseTrail(this.openSki(), a.lift, g.skill, () => this.rng.next());
           if (tr) {
             g.act = { k: "ski", trail: tr, d: liftTrailStart(c.ski, a.lift, tr), lane: this.rng.range(-0.8, 0.8) };
             const t = c.ski.trails.get(tr)!;
+            this.surfaceThought(g, tr, t.name);
             if (t.rating === g.skill && this.rng.chance(0.25)) this.think(g, `Love ${t.name}, just my level`, 1, "great runs", 3);
             else if (t.rating < g.skill - 1 && this.rng.chance(0.2)) this.think(g, `Wish there were harder runs off ${lift.name}`, -1, "no runs for their level", -2);
           } else if (lift.kind === "carpet") g.act = { k: "slide", lift: a.lift, t: 1 };
@@ -485,7 +565,7 @@ export class Sim {
         const d0 = a.d;
         a.d = Math.min(t.length, a.d + gd.skiSpeed[g.skill] * eco.tickSeconds * this.rng.range(0.85, 1.15));
         a.lane = Math.max(-1, Math.min(1, a.lane + this.rng.range(-0.25, 0.25)));
-        const br = chooseBranch(c.ski, a.trail, d0, a.d, g.skill, () => this.rng.next());
+        const br = chooseBranch(this.openSki(), a.trail, d0, a.d, g.skill, () => this.rng.next());
         if (br) {
           a.trail = br.trail;
           a.d = br.d;
@@ -498,7 +578,7 @@ export class Sim {
         if (a.d >= cur.length) {
           g.runs++;
           if (g.runs === 1) this.think(g, "First run of the day!", 1);
-          const nxt = afterTrail(c.ski, a.trail, g.skill, () => this.rng.next());
+          const nxt = afterTrail(this.openSki(), a.trail, g.skill, () => this.rng.next());
           this.afterRun(g, c, minute, nxt, cur.next.village);
         }
         return;
@@ -692,6 +772,163 @@ export class Sim {
     s.rating = Math.max(0, Math.min(5, s.rating + (g.sat / 20 - s.rating) * r.ema));
   }
 
+  // ---------------------------------------------------------------- M7: weather, snow, lifts, seasons
+  /** Morning: season start, today's weather, snow and closures, lift care. Returns the arrivals multiplier. */
+  private morning(): number {
+    const s = this.state;
+    const W = this.world.catalog.weather;
+    const c = this.caches();
+    s.ops ??= defaultOps(W);
+    s.season ??= { year: 1, day: 1, length: W.season.length, start: W.season.start };
+    s.alerts ??= [];
+    s.liftOps ??= {};
+    s.reports ??= [];
+    const newSeason = !s.seasonSoFar || s.seasonSoFar.year !== s.season.year;
+    if (newSeason) {
+      s.snow = {};
+      for (const lo of Object.values(s.liftOps)) (lo.condition = 100), (lo.breakdowns = 0), (lo.downtime = 0);
+      s.passHolders = passBuyers(W, s.rating, s.ops.seasonPass);
+      s.seasonSoFar = emptySeasonReport(s.season.year, s.rating, s.passHolders);
+      this.earn("season passes", s.passHolders * s.ops.seasonPass);
+      this.alert("season", `Season ${s.season.year} opens! ${s.passHolders} season passes sold.`, false);
+    }
+    // weather: today comes off the forecast, and one more day is drawn onto its end
+    const yesterday = newSeason ? null : s.weather ?? null;
+    if (!s.forecast?.length) s.forecast = [firstWeather(W, this.rng, s.season)];
+    s.weather = s.forecast.shift()!;
+    while (s.forecast.length < 3) {
+      const last = s.forecast[s.forecast.length - 1] ?? s.weather;
+      s.forecast.push(rollWeather(W, this.rng, last.kind, { ...s.season, day: s.season.day + s.forecast.length + 1 }));
+    }
+    const today = s.weather;
+    const snow = (s.snow ??= {});
+    const m = morningSnow(this.world, W, snow, today, yesterday, s.ops);
+    for (const a of m.alerts) this.alert(a.kind, a.text, a.bad);
+    // lifts: overnight care, repaired, weather closures
+    const closed = weatherClosures(c.ski, W, today);
+    let shut = 0;
+    for (const id of [...this.world.lifts.keys()].sort()) {
+      const lo = (s.liftOps[id] ??= newLiftOps(s.season.year));
+      if (!newSeason) nightlyLiftCare(W, s.ops, lo);
+      lo.broken = null;
+      lo.closed = closed.get(id) ?? null;
+      if (lo.closed) shut++;
+    }
+    for (const id of Object.keys(s.liftOps)) if (!this.world.lifts.has(id)) delete s.liftOps[id];
+    if (shut) this.alert("weather", `${shut} lift${shut > 1 ? "s" : ""} closed today: ${today.kind === "storm" ? "storm on the upper mountain" : "high wind"}.`, true);
+    else if (today.kind === "storm") this.alert("weather", "Storm today: expect fewer guests.", true);
+    this.condV++;
+    // today's operating costs on top of the M6 running costs
+    const lifts = this.world.lifts.size;
+    const dc = (s.dayCosts ??= {});
+    dc.maintenance = lifts * W.breakdowns.maintenancePerLiftDay[s.ops.maintenance];
+    dc.snowmaking = m.snowmakingGuns * W.snow.snowmakingCostPerGunNight;
+    dc.patrol = m.controlled * W.avalanche.controlCostPerTrail;
+    s.today.weather = today.kind;
+    s.today.tempHigh = today.tempHigh;
+    s.today.snowfall = today.snowfall;
+    s.today.closures = m.closures;
+    s.today.breakdowns = 0;
+    let mult = W.kinds[today.kind].arrivals;
+    if (today.snowfall >= W.powderDay) mult *= W.powderArrivals;
+    if (c.ski.trails.size) {
+      const openShare = 1 - m.closures / c.ski.trails.size;
+      mult *= 0.6 + 0.4 * openShare; // word gets around when half the mountain is closed
+    }
+    return mult;
+  }
+
+  private breakDown(id: string, name: string, lo: NonNullable<SimState["liftOps"]>[string]): void {
+    const s = this.state;
+    const W = this.world.catalog.weather;
+    const [a, b] = W.breakdowns.repairMinutes[s.ops!.maintenance];
+    const mins = this.rng.range(a, b);
+    const why = this.rng.pick(["drive motor fault", "bullwheel bearing", "cable alignment", "power trip", "chair grip check", "brake sensor"]);
+    lo.broken = { until: s.tick + Math.round((mins * 60) / this.world.catalog.economy.tickSeconds), why, since: s.tick };
+    lo.breakdowns++;
+    s.today.breakdowns = (s.today.breakdowns ?? 0) + 1;
+    this.spend("repairs", W.breakdowns.repairCost[s.ops!.maintenance]);
+    this.condV++;
+    this.alert("lift", `${name} broke down (${why}). Back in about ${Math.round(mins / 10) * 10} minutes.`, true);
+    void id;
+  }
+
+  /** A comment on the snow at the top of a run. */
+  private surfaceThought(g: Guest, trail: string, name: string): void {
+    const sn = this.state.snow?.[trail];
+    if (!sn) return;
+    const r = this.rng.next();
+    if (sn.surface === "powder" && r < 0.5) this.think(g, `Fresh powder on ${name}!`, 1, "powder", 4);
+    else if (sn.surface === "icy" && r < 0.4) this.think(g, `${name} is icy`, -1, "icy runs", -3);
+    else if (sn.surface === "slush" && r < 0.3) this.think(g, `Slushy snow on ${name}`, -1, "slushy snow", -1);
+    else if (sn.surface === "groomed" && r < 0.08) this.think(g, `Perfect corduroy on ${name}`, 1, "grooming", 1);
+  }
+
+  /** End of day: fold the day into the season's totals; bank warnings. */
+  private closeDayM7(): void {
+    const s = this.state;
+    const W = this.world.catalog.weather;
+    const r = s.seasonSoFar;
+    const d = s.today;
+    if (r) {
+      r.days++;
+      r.guests += d.arrivals + d.lodgers;
+      const sum = (o: Record<string, number>) => Object.values(o).reduce((t, v) => t + v, 0);
+      for (const [k, v] of Object.entries(d.income)) r.income[k] = (r.income[k] ?? 0) + v;
+      for (const [k, v] of Object.entries(d.costs)) r.costs[k] = (r.costs[k] ?? 0) + v;
+      const dn = sum(d.income) - sum(d.costs);
+      r.net += dn;
+      if (!r.bestDay || dn > r.bestDay.net) r.bestDay = { day: s.season?.day ?? 1, net: Math.round(dn) };
+      if (!r.worstDay || dn < r.worstDay.net) r.worstDay = { day: s.season?.day ?? 1, net: Math.round(dn) };
+      r.endRating = s.rating;
+      r.satSum = (r.satSum ?? 0) + d.satSum;
+      r.departed = (r.departed ?? 0) + d.departed;
+      r.avgSatisfaction = r.departed ? r.satSum / r.departed : 0;
+      if ((d.snowfall ?? 0) >= W.powderDay) r.powderDays++;
+      if (d.weather === "storm") r.stormDays++;
+      r.snowfall += d.snowfall ?? 0;
+      r.breakdowns += d.breakdowns ?? 0;
+      r.avalancheClosures += Object.values(s.snow ?? {}).filter((x) => x.closed?.startsWith("avalanche")).length;
+      for (const [k, v] of Object.entries(d.complaints)) r.complaints[k] = (r.complaints[k] ?? 0) + v;
+      for (const [k, v] of Object.entries(d.praise)) r.praise[k] = (r.praise[k] ?? 0) + v;
+    }
+    if (this.world.money < W.bankruptcy.debtLimit) {
+      s.debtDays = (s.debtDays ?? 0) + 1;
+      const left = W.bankruptcy.graceDays - s.debtDays;
+      this.alert("money", left > 0 ? `The bank is worried: you're over your debt limit. ${left} day${left > 1 ? "s" : ""} to get back above it.` : "The bank has frozen your credit until you're back above the debt limit.", true);
+    } else s.debtDays = 0;
+  }
+
+  /** Advance the season calendar; at the end of the season file its report and roll over to the next one. */
+  private nextSeasonDay(): void {
+    const s = this.state;
+    if (!s.season) return;
+    s.season.day++;
+    if (s.season.day > s.season.length) {
+      if (s.seasonSoFar) {
+        s.seasonSoFar.passHolders = s.passHolders ?? 0;
+        (s.reports ??= []).push(s.seasonSoFar);
+        if (s.reports.length > 20) s.reports.shift();
+        s.showReport = s.season.year;
+        this.alert("season", `Season ${s.season.year} is over: ${Math.round(s.seasonSoFar.net) >= 0 ? "profit" : "loss"} of $${Math.abs(Math.round(s.seasonSoFar.net)).toLocaleString("en-US")}.`, s.seasonSoFar.net < 0);
+      }
+      // the off-season passes in a blink; lodgers go home
+      for (const g of s.guests) if (g.act.k !== "gone") g.act = { k: "gone" };
+      s.guests = [];
+      s.booked = {};
+      s.season = { ...s.season, year: s.season.year + 1, day: 1 };
+      s.forecast = [];
+    }
+  }
+
+  /** Today's date for display. */
+  dateText(): string {
+    const s = this.state.season;
+    if (!s) return `Day ${this.state.day}`;
+    const d = seasonDate(s);
+    return `${d.month} ${d.day}`;
+  }
+
   // ---------------------------------------------------------------- the utility AI
   /** Pick what to do next: score each need-driven option, skip what's closed, unreachable or avoided. */
   private decide(g: Guest, c: Caches, minute: number): void {
@@ -747,8 +984,8 @@ export class Sim {
         }
       }
       if (g.gear && g.ticket) {
-        const lift = chooseLift(c.ski, g.skill, null, () => this.rng.next(), g.avoid);
-        if (lift && liftSuits(c.ski, lift, g.skill)) {
+        const lift = chooseLift(this.openSki(), g.skill, null, () => this.rng.next(), g.avoid);
+        if (lift && liftSuits(this.openSki(), lift, g.skill)) {
           const sk = c.ski.lifts.get(lift)!;
           const from = sk.walkFrom ?? { x: sk.base.x, z: 0.5 };
           const nd = nearestWalkable(this.graph(), 0, from.x, from.z, 20);
@@ -756,7 +993,8 @@ export class Sim {
             skiing = true;
             opts.push({ score: 2.0 * funU, run: () => this.go(g, `n|${nd}`, sk.name, { k: "lift", lift }) });
           }
-        } else this.thinkOnce(g, "No lift with runs for my level", "no runs for their level", -3);
+        } else if (!this.openSki().lifts.size) this.thinkOnce(g, "Every lift is closed today", "lifts closed", -5);
+        else this.thinkOnce(g, "No lift with runs for my level", "no runs for their level", -3);
       }
     } else if (!c.ski.lifts.size) this.thinkOnce(g, "A ski resort with no lifts?", "no lifts", -3);
     // other fun

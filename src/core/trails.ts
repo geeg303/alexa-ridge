@@ -19,6 +19,7 @@ export interface Trail {
   groom: boolean; // groomed nightly (placeholder until M7 operations)
   snow: boolean; // snowmaking guns along it (placeholder until M7 weather)
   rating?: TrailRating["id"]; // player override; auto-rated otherwise
+  closed?: boolean; // closed by the player (guests don't ski it); weather closures are separate (sim snow state)
 }
 
 export interface TrailStats {
@@ -226,7 +227,7 @@ export function planSellTrail(world: World, id: string): Plan {
   return { cmd: diffCommand(`Close trail ${t.name}`, -refund, [], { trails: new Map([[id, [t, undefined]]]) }), cost: -refund, issues: [], newWalls: [], newFloors: [] };
 }
 
-export type TrailChange = Partial<Pick<Trail, "name" | "groom" | "snow">> & { rating?: TrailRating["id"] | null };
+export type TrailChange = Partial<Pick<Trail, "name" | "groom" | "snow" | "closed">> & { rating?: TrailRating["id"] | null };
 
 /** Rename, re-sign (override the rating, or null for automatic), and switch grooming or snowmaking on and off. */
 export function planTrailSettings(world: World, id: string, change: TrailChange): Plan {
@@ -240,6 +241,10 @@ export function planTrailSettings(world: World, id: string, change: TrailChange)
   }
   if (change.groom !== undefined) after.groom = change.groom;
   if (change.snow !== undefined) after.snow = change.snow;
+  if (change.closed !== undefined) {
+    if (change.closed) after.closed = true;
+    else delete after.closed;
+  }
   if (change.rating !== undefined) {
     if (change.rating === null) delete after.rating;
     else after.rating = change.rating;
@@ -248,7 +253,7 @@ export function planTrailSettings(world: World, id: string, change: TrailChange)
   let cost = 0;
   if (after.snow !== t.snow) cost = (after.snow ? 1 : -1) * trailStats(world, t).guns * world.catalog.trails.costs.snowGun;
   const label =
-    change.snow !== undefined ? `${after.snow ? "Add" : "Remove"} snowmaking: ${t.name}` : change.groom !== undefined ? `${after.groom ? "Groom" : "Stop grooming"} ${t.name}` : change.rating !== undefined ? `Re-sign ${t.name}` : `Rename ${t.name}`;
+    change.closed !== undefined ? `${after.closed ? "Close" : "Open"} ${t.name}` : change.snow !== undefined ? `${after.snow ? "Add" : "Remove"} snowmaking: ${t.name}` : change.groom !== undefined ? `${after.groom ? "Groom" : "Stop grooming"} ${t.name}` : change.rating !== undefined ? `Re-sign ${t.name}` : `Rename ${t.name}`;
   return { cmd: diffCommand(label, cost, [], { trails: new Map([[id, [t, after]]]) }), cost, issues: [], newWalls: [], newFloors: [] };
 }
 
