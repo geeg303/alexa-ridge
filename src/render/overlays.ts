@@ -1,12 +1,16 @@
 // Map overlays (M7): translucent colour coding drawn over the mountain and village to show snow depth, snow surface,
 // avalanche risk, lift status and crowding. Pure colour helpers (tested in tests/m7-overlays.test.ts) plus OverlayView,
 // which owns one unlit mesh and only rebuilds it when what it would draw actually changes.
+// M9 summer: a trail wetness overlay for hiking and bike trails, crowds that count hikers and riders, and
+// overlaysFor(season) so the menu hides the snow overlays in summer (and wetness in winter).
 import * as THREE from "three";
 import weatherData from "../../data/weather.json";
+import { seasonOf } from "../core/season";
 import type { SkiGraph, SkiLift, SkiTrail } from "../core/sim/skiNav";
-import type { Guest, LiftOps, SimState, SnowSurface, TrailSnow } from "../core/sim/types";
+import type { Guest, LiftOps, SeasonKind, SimState, SnowSurface, TrailSnow, TrailWet } from "../core/sim/types";
+import { samplePolyline, trailKind, type Trail } from "../core/trails";
 
-export type OverlayKind = "none" | "snow" | "surface" | "avalanche" | "lifts" | "crowds";
+export type OverlayKind = "none" | "snow" | "surface" | "avalanche" | "lifts" | "crowds" | "wet";
 
 /** Neutral colour for anything with no data yet (no sim.snow, a trail the sim hasn't seen, a lift with no ops). */
 export const NEUTRAL = "#9aa0a6";
@@ -25,17 +29,33 @@ const SURFACE: Record<SnowSurface, string> = {
 const RISK = { low: "#3fae49", moderate: "#a6c93a", considerable: "#f0b429", high: "#d64545" };
 const LIFT = { running: "#3fae49", aging: "#f0a020", broken: "#e03c3c", closed: "#8a9099" };
 const CROWD = { few: "#5aa9e6", busy: "#f2d03b", crowded: "#f08a24", packed: "#e0352b" };
+const WET = { dry: "#3fae49", damp: "#e8d13a", muddy: "#9a6233", soaked: "#5a3a1e" };
+
+const wetData = (weatherData as { summer?: { wet?: { bikeCloseAt?: number; hikeCloseAt?: number } } }).summer?.wet;
+/** Wetness at which bike trails / hiking trails close as too muddy (data/weather.json summer.wet). */
+export const BIKE_MUD: number = wetData?.bikeCloseAt ?? 60;
+export const HIKE_MUD: number = wetData?.hikeCloseAt ?? 95;
+/** Below this a trail counts as dry. */
+export const DRY_BELOW = 25;
 
 /** Avalanche risk at which the sim closes a trail (data/weather.json avalanche.closeAt). */
 export const RISK_CLOSE: number = weatherData.avalanche?.closeAt ?? 0.5;
 /** Lift condition below which it shows as slow / aging. */
 export const AGING_CONDITION = 40;
 
-export const OVERLAYS: { id: OverlayKind; name: string; legend: { color: string; label: string }[] }[] = [
+export interface OverlayDef {
+  id: OverlayKind;
+  name: string;
+  legend: { color: string; label: string }[];
+  /** only meaningful in this season (absent = both) */
+  season?: SeasonKind;
+}
+export const OVERLAYS: OverlayDef[] = [
   { id: "none", name: "No overlay", legend: [] },
   {
     id: "snow",
     name: "Snow depth",
+    season: "winter",
     legend: [
       { color: SNOW.thin, label: "< 25 cm: too thin" },
       { color: SNOW.low, label: "25–60 cm" },
@@ -48,6 +68,7 @@ export const OVERLAYS: { id: OverlayKind; name: string; legend: { color: string;
   {
     id: "surface",
     name: "Snow surface",
+    season: "winter",
     legend: [
       { color: SURFACE.powder, label: "powder" },
       { color: SURFACE.groomed, label: "groomed" },
@@ -61,6 +82,7 @@ export const OVERLAYS: { id: OverlayKind; name: string; legend: { color: string;
   {
     id: "avalanche",
     name: "Avalanche risk",
+    season: "winter",
     legend: [
       { color: RISK.low, label: "low" },
       { color: RISK.moderate, label: "moderate" },
@@ -89,7 +111,31 @@ export const OVERLAYS: { id: OverlayKind; name: string; legend: { color: string;
       { color: CROWD.packed, label: "packed" },
     ],
   },
+  {
+    id: "wet",
+    name: "Trail wetness",
+    season: "summer",
+    legend: [
+      { color: WET.dry, label: "dry" },
+      { color: WET.damp, label: "damp" },
+      { color: WET.muddy, label: `muddy: bike trails close (${BIKE_MUD}+)` },
+      { color: WET.soaked, label: `soaked: hiking trails close (${HIKE_MUD}+)` },
+      { color: CLOSED, label: "closed (stripes)" },
+      { color: NEUTRAL, label: "no data" },
+    ],
+  },
 ];
+
+/** Overlays that make sense in a season, in menu order: summer drops the snow ones, winter drops trail wetness. */
+export function overlaysFor(season: SeasonKind | null | undefined): OverlayDef[] {
+  const s = season ?? "winter";
+  return OVERLAYS.filter((o) => !o.season || o.season === s);
+}
+/** Is an overlay shown in a season (a picked winter overlay draws nothing in summer, and the other way round). */
+export function overlayInSeason(kind: OverlayKind, season: SeasonKind | null | undefined): boolean {
+  const o = OVERLAYS.find((x) => x.id === kind);
+  return !!o && (!o.season || o.season === (season ?? "winter"));
+}
 
 // ------------------------------------------------------------------ pure colour helpers
 
@@ -137,6 +183,33 @@ export function crowdAlpha(t: number): number {
   return 0.12 + 0.68 * Math.max(0, Math.min(1, t));
 }
 
+/** Wetness 0..100 -> dry green, damp yellow, muddy brown (bike trails close), soaked dark brown (hikes close). */
+export function wetColor(wet: number | undefined): string {
+  if (wet === undefined || !Number.isFinite(wet)) return NEUTRAL;
+  if (wet < DRY_BELOW) return WET.dry;
+  if (wet < BIKE_MUD) return WET.damp;
+  if (wet < HIKE_MUD) return WET.muddy;
+  return WET.soaked;
+}
+/** Hiking / bike trail colour for the wetness overlay; closed (mud, lightning, by you) gets stripes. */
+export function trailWetColor(w: TrailWet | undefined): { color: string; stripe: boolean } {
+  if (!w) return { color: NEUTRAL, stripe: false };
+  return { color: wetColor(w.wet), stripe: !!w.closed };
+}
+
+/** Which trails an overlay draws in a season: ski runs in winter, hiking and bike trails in summer (none for lifts). */
+export function overlayTrailKinds(kind: OverlayKind, season: SeasonKind | null | undefined): ("ski" | "hike" | "bike")[] {
+  if (!overlayInSeason(kind, season) || kind === "lifts" || kind === "none") return [];
+  return (season ?? "winter") === "summer" ? ["hike", "bike"] : ["ski"];
+}
+
+/** People on each trail by id: skiers and riders (act "ski") plus hikers (act "hike"). */
+export function trailCounts(guests: readonly Pick<Guest, "act">[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const g of guests) if (g.act.k === "ski" || g.act.k === "hike") m.set(g.act.trail, (m.get(g.act.trail) ?? 0) + 1);
+  return m;
+}
+
 /** Guests in the village (level !== null) who are actually around (not gone / asleep). */
 export function inVillage(g: Pick<Guest, "level" | "act">): boolean {
   return g.level !== null && g.act.k !== "gone" && g.act.k !== "sleep";
@@ -180,10 +253,22 @@ const HEAT_FULL = 12;
 const QUEUE_FULL = 30;
 const SKIERS_PER_M_FULL = 1 / 25;
 
+/** Hiking and bike trails are narrow: overlays draw them at least this wide so they read on the map. */
+export const MIN_SUMMER_WIDTH = 4;
+
 /** Triangles a trail ribbon costs (per trail): segments x lanes x 2. */
 export function trailTriangles(t: Pick<SkiTrail, "length" | "width">): number {
   return Math.max(1, Math.ceil(t.length / SEG)) * lanesOf(t.width) * 2;
 }
+
+/** A hiking trail (not in the ski graph) as a ribbon: samples every 2 m along its points, top to bottom. */
+export function hikeRibbon(t: Pick<Trail, "id" | "points" | "width">, h: H): Pick<SkiTrail, "id" | "width" | "length" | "samples"> {
+  const S = t.points.length >= 2 ? samplePolyline(t.points, 2) : [];
+  const samples = S.map((p) => ({ x: p.x, z: p.z, y: h(p.x, p.z), d: p.d }));
+  return { id: t.id, width: Math.max(MIN_SUMMER_WIDTH, t.width), length: samples.length ? samples[samples.length - 1].d : 0, samples };
+}
+/** Trails the overlay works with: world trail info by id (kind, and points for hiking trails). */
+export type OverlayTrails = ReadonlyMap<string, Pick<Trail, "id" | "points" | "width" | "kind">>;
 function lanesOf(width: number): number {
   return Math.max(1, Math.min(4, Math.ceil(width / 8)));
 }
@@ -217,7 +302,7 @@ class RGBABuilder {
 
 type H = (x: number, z: number) => number;
 
-function ribbon(b: RGBABuilder, t: SkiTrail, h: H, color: (d: number) => string, alpha: number): void {
+function ribbon(b: RGBABuilder, t: Pick<SkiTrail, "samples" | "width">, h: H, color: (d: number) => string, alpha: number): void {
   const S0 = t.samples;
   if (S0.length < 2) return;
   const step = Math.max(1, Math.round(SEG / Math.max(0.5, S0[1].d - S0[0].d || 2)));
@@ -319,13 +404,14 @@ export class OverlayView {
     parent.add(this.mesh);
   }
 
-  update(kind: OverlayKind, graph: SkiGraph, sim: SimState, h: H): void {
+  /** `trails` = world.trails (M9: needed for hiking trails, which aren't in the ski graph, and to tell trail kinds apart). */
+  update(kind: OverlayKind, graph: SkiGraph, sim: SimState, h: H, trails?: OverlayTrails): void {
     if (kind === "none") {
       this.mesh.visible = false;
       this.key = "none";
       return;
     }
-    const plan = this.plan(kind, graph, sim);
+    const plan = this.plan(kind, graph, sim, trails);
     const key = `${kind}|${graph.version}|${plan.key}`;
     if (key === this.key && graph === this.graph) {
       this.mesh.visible = this.triangles > 0;
@@ -342,11 +428,40 @@ export class OverlayView {
   }
 
   /** What to draw (cheap: no geometry) plus a key that changes only when the drawing would. */
-  private plan(kind: OverlayKind, graph: SkiGraph, sim: SimState): { key: string; draw: (b: RGBABuilder, h: H) => void } {
+  private plan(kind: OverlayKind, graph: SkiGraph, sim: SimState, trails?: OverlayTrails): { key: string; draw: (b: RGBABuilder, h: H) => void } {
     const parts: string[] = [];
     const ops: ((b: RGBABuilder, h: H) => void)[] = [];
-    if (kind === "snow" || kind === "surface" || kind === "avalanche") {
-      for (const t of graph.trails.values()) {
+    const season = seasonOf(sim);
+    parts.push(season);
+    const kinds = overlayTrailKinds(kind, season);
+    // trails in the ski graph of the kinds this overlay draws (without world trails: every graph trail counts as a ski run)
+    const kindOf = (id: string) => {
+      const t = trails?.get(id);
+      return t ? trailKind(t) : "ski";
+    };
+    const graphTrails = [...graph.trails.values()].filter((t) => kinds.includes(kindOf(t.id)));
+    // hiking trails come from the world (the ski graph leaves them out); bike trails drawn at least MIN_SUMMER_WIDTH wide
+    const summerTrails: { id: string; geo: (h: H) => Pick<SkiTrail, "samples" | "width" | "length">; length: number }[] = [];
+    if (season === "summer") {
+      for (const t of graphTrails) summerTrails.push({ id: t.id, length: t.length, geo: () => ({ samples: t.samples, length: t.length, width: Math.max(MIN_SUMMER_WIDTH, t.width) }) });
+      if (kinds.includes("hike") && trails)
+        for (const t of [...trails.values()].filter((x) => trailKind(x) === "hike").sort((a, b) => (a.id < b.id ? -1 : 1))) {
+          const p0 = t.points[0],
+            p1 = t.points[t.points.length - 1];
+          parts.push(`h${t.id}:${t.points.length},${p0?.x},${p0?.z},${p1?.x},${p1?.z},${t.width}`); // redraw when the trail is repainted
+          let len = 0;
+          for (let i = 1; i < t.points.length; i++) len += Math.hypot(t.points[i].x - t.points[i - 1].x, t.points[i].z - t.points[i - 1].z);
+          summerTrails.push({ id: t.id, length: len, geo: (h) => hikeRibbon(t, h) });
+        }
+    }
+    if (kind === "wet") {
+      for (const t of summerTrails) {
+        const { color, stripe } = trailWetColor(sim.wet?.[t.id]);
+        parts.push(`${t.id}:${color}${stripe ? "x" : ""}`);
+        ops.push((b, h) => ribbon(b, t.geo(h), h, stripe ? (d) => (Math.floor(d / STRIPE) % 2 ? CLOSED : color) : () => color, ALPHA));
+      }
+    } else if (kind === "snow" || kind === "surface" || kind === "avalanche") {
+      for (const t of graphTrails) {
         const { color, stripe } = trailOverlayColor(kind, sim.snow?.[t.id]);
         parts.push(`${t.id}:${color}${stripe ? "x" : ""}`);
         ops.push((b, h) => ribbon(b, t, h, stripe ? (d) => (Math.floor(d / STRIPE) % 2 ? CLOSED : color) : () => color, ALPHA));
@@ -362,14 +477,14 @@ export class OverlayView {
         });
       }
     } else if (kind === "crowds") {
-      // skiers on each trail (per metre) tint the runs
-      const skiers = new Map<string, number>();
-      for (const g of sim.guests) if (g.act.k === "ski") skiers.set(g.act.trail, (skiers.get(g.act.trail) ?? 0) + 1);
-      for (const t of graph.trails.values()) {
-        const tt = Math.min(1, (skiers.get(t.id) ?? 0) / Math.max(1, t.length * SKIERS_PER_M_FULL));
+      // skiers, riders and hikers on each trail (per metre) tint the trails of the season
+      const people = trailCounts(sim.guests);
+      const tint = season === "summer" ? summerTrails : graphTrails.map((t) => ({ id: t.id, length: t.length, geo: () => t }));
+      for (const t of tint) {
+        const tt = Math.min(1, (people.get(t.id) ?? 0) / Math.max(1, t.length * SKIERS_PER_M_FULL));
         const q = Math.round(tt * 8) / 8;
         parts.push(`${t.id}:${q}`);
-        ops.push((b, h) => ribbon(b, t, h, () => crowdColor(q), crowdAlpha(q) * 0.7));
+        ops.push((b, h) => ribbon(b, t.geo(h), h, () => crowdColor(q), crowdAlpha(q) * 0.7));
       }
       for (const l of graph.lifts.values()) {
         const n = sim.lifts[l.id]?.queue.length ?? 0;

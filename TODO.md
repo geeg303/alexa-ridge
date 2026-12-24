@@ -48,7 +48,7 @@
 - Staff are a number per role, not people walking around.
 
 ## Known issues (M7)
-- Only winter: the off-season is skipped (summer is a stretch goal for later).
+- ~~Only winter~~ (summer added in M9).
 - Snowcats aren't vehicles yet: grooming is a per-run switch that takes effect overnight. Avalanche control is a resort-wide switch, not per run.
 - Breakdowns happen anywhere along a lift at once; riders already on the chair still finish their ride.
 - The bank only warns (alerts) when you're below the debt limit; nothing is repossessed.
@@ -61,8 +61,17 @@
 - The tutorial's trail step only checks that a trail exists, not that it starts at a lift.
 - Guests are small at village zoom; there's no level of detail for far-away guests yet.
 
+## Known issues (M9)
+- The off-season weeks between winter and summer pass in a blink (you pay a share of upkeep for them); there's no spring or autumn.
+- The alpine slide is 4×6 tiles (objects are capped at 6×6), so it's a short track.
+- Sightseers riding back down a lift are drawn walking, not sitting on a chair.
+- Hikers walk straight between the village edge and the trailhead, through trees, like skiers walking to a lift.
+- Starter buildings don't put furniture outside (bike racks, deck chairs); place those yourself.
+- Fountains and string lights look the same in both seasons.
+- Summer balance is first-pass: the demo resort makes about $460k over a summer against about $1M in winter, and its small beach gets very crowded.
+
 ## Ideas for after M8 (not scheduled)
-- ~~Summer season (hiking, mountain biking, lake)~~: planned as M9 (DESIGN.md section 15).
+- ~~Summer season (hiking, mountain biking, lake)~~: done in M9.
 - Snowcats and ski patrol as visible vehicles and staff; walking staff.
 - A level of detail for distant trees and guests; snow depth shown on the terrain.
 - Loans, land prices that rise with the resort, depreciation when selling.

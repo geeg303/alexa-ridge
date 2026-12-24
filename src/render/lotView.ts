@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { parseRef, type FloorPattern, type OpeningDef } from "../core/catalog";
 import { wallCover } from "../core/build2";
 import { inLotRoof } from "../core/roofs";
+import { isSummer } from "../core/season";
 import { detectRooms, roomAt, type RoomMap } from "../core/rooms";
 import { stairTiles } from "../core/stairs";
 import { stairwellTiles } from "../core/support";
@@ -88,6 +89,7 @@ export function buildLotMesh(world: World, lot: Lot, opt: LotViewOptions): THREE
       ...look,
       gable: col(gableColor(world, lot, r.level, r)),
       trim: col("#4a2e19"),
+      summer: isSummer(world), // M9
     });
   }
   // stairs that start on a visible level
@@ -378,3 +380,9 @@ function buildOpening(mb: MeshBuilder, world: World, o: Opening, def: OpeningDef
 }
 
 export { parseRef };
+
+/** M9: does the lot have a roof whose look changes with the season (snow-dusted roofs)? */
+export function lotHasSeasonalRoof(world: World, lot: Lot): boolean {
+  for (const r of world.roofs.values()) if (inLotRoof(lot, r) && world.catalog.roofLook(r.material).material.pattern === "snow") return true;
+  return false;
+}

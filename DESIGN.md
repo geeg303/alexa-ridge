@@ -2,7 +2,7 @@
 
 Title: **Alexa Ridge** (named for Gianna's wife Alexa); the player's resort is "Alexa Ridge" and its base village "Alexa Ridge Village". This is an original ski-resort tycoon and village builder. The mountain and the base village are both player-built, and the building mode, modeled on the Build and Buy modes of The Sims 2, is the heart of the game. No real resort names, trademarks or copied assets are used: everything is original and generated as low-poly geometry in code.
 
-Status: **M8 complete (tag `m8`). M9 (summer season, section 15) is planned and waiting for Gianna's go-ahead.**
+Status: **M9 complete (tag `m9`): summer season (section 15).**
 
 ---
 
@@ -352,7 +352,7 @@ Each milestone ends running, with tests passing and a commit, plus a short summa
 
 ---
 
-## 15. M9: Summer season (planned)
+## 15. M9: Summer season
 
 The resort opens a second season each year. Everything built for winter stays; summer adds what's needed to earn money on the same mountain and village without snow. Summer is optional: an **Operations** switch decides whether the resort opens for summer (on by default). With it off, the game skips to the next winter as it does now.
 

@@ -14,10 +14,12 @@ import { LEVEL_HEIGHT, MAX_LEVEL, MIN_LEVEL, type GP, type Quarter } from "../co
 import { floorKey, parseFloorKey, parseWallKey, snapRun, wallKey, type Side } from "../core/walls";
 import { levelBase, World } from "../core/world";
 import { CameraRig } from "../render/camera";
-import { buildLotMesh, lotWalls, WALL_T, type WallView } from "../render/lotView";
+import { buildLotMesh, lotHasSeasonalRoof, lotWalls, WALL_T, type WallView } from "../render/lotView";
 import { col, MeshBuilder, v3, type V3 } from "../render/meshBuilder";
 import { buildRoof } from "../render/roofs";
-import { buildForest, buildSurroundings, buildTerrainMesh, disposeGroup, updateTerrainMesh } from "../render/scenery";
+import { buildForest, buildSurroundings, buildTerrainMesh, disposeGroup, setSurroundingsSeason, updateTerrainMesh } from "../render/scenery";
+import { buildWaterMesh, disposeWater } from "../render/water"; // M9 render
+import { seasonOf, type SeasonKind } from "../core/season"; // M9 render
 import { buildStair } from "../render/stairs";
 import { captureBlueprint, planPlaceBlueprint, STARTERS, type Blueprint } from "../core/blueprints";
 import type { ObjectDef } from "../core/objectDefs";
@@ -33,17 +35,17 @@ import { buildPathMesh } from "../render/paths";
 import { buildLotObjects } from "../render/objectsView";
 import { COMMONS, type BizSettings } from "../core/world";
 import { MX0, MX1, MZ0 } from "../core/mountain";
-import { planSellTrail, planTrail, planTrailSettings, trailAt, type P2, type TrailChange, type TrailKind, type TrailStats } from "../core/trails";
+import { planSellTrail, planTrail, planTrailSettings, trailAt, trailStats, type P2, type TrailChange, type TrailKind, type TrailStats } from "../core/trails";
 import { liftAt, liftStats, planLift, planRenameLift, planSellLift, type LiftStats } from "../core/lifts";
 import { skiNetwork, type SkiNetwork } from "../core/skiNetwork";
-import { buildLift, buildMountainForest, buildMountainMesh, buildTrail, type CarrierLines } from "../render/mountain";
+import { buildLift, buildMountainForest, buildMountainMesh, buildTrail, setMountainSeason, trailTop, type CarrierLines } from "../render/mountain";
 import { newSim, Sim, TICKS_PER_SECOND } from "../core/sim/sim";
 import type { Guest, SimState } from "../core/sim/types";
 import { liftPoint } from "../core/sim/skiNav";
 import { GuestsView, headingOf, type GuestPos, type GuestPose } from "../render/guests";
 import { WeatherView } from "../render/weather";
-import { countNear, liftProximity, Sound, type SfxName } from "../audio/sound";
-import { OverlayView, type OverlayKind } from "../render/overlays";
+import { countNear, liftProximity, ridersNear, Sound, waterProximity, type SfxName } from "../audio/sound";
+import { OverlayView, overlayInSeason, type OverlayKind } from "../render/overlays";
 import type { Ops } from "../core/sim/types";
 
 export type Mode = "village" | "lot" | "mountain";
@@ -62,6 +64,8 @@ export interface TrailRow {
   glade: boolean;
   width: number;
   override: boolean;
+  /** M9 */
+  kind: TrailKind;
   from: string[];
   to: string[];
   issues: number;
@@ -226,6 +230,11 @@ export class Game {
   private carrierMeshes: { mesh: THREE.Mesh; dir: [number, number, number]; spacing: number; sign: number; speed: number }[] = [];
   private carrierTravel = 0; // game seconds the lifts have run
   private simDay = 0;
+  // M9 render: the season the scene is drawn for, the lake surfaces, the valley walls, and how long the last switch took
+  private season: SeasonKind = "winter";
+  private waterMesh: THREE.Mesh | null = null;
+  private surroundings!: THREE.Mesh;
+  seasonSwitchMs = 0;
 
   constructor(readonly canvas: HTMLCanvasElement, world?: World) {
     this.world = world ?? new World();
@@ -305,12 +314,13 @@ export class Game {
     this.sim = new Sim(this.world, this.world.sim);
     this.simDay = this.sim.state.day;
     this.guestsView = new GuestsView(this.scene, this.world);
+    this.guestsView.setSeason(this.season); // M9 render
     this.sound.attachUnlock();
     this.lastMoney = this.world.money;
     this.lastAlerts = this.sim.state.alerts?.length ?? 0;
     this.overlayView = new OverlayView(this.scene);
     this.world.onChange((kinds, lots) => {
-      if (kinds.has("terrain")) updateTerrainMesh(this.terrainMesh, this.world);
+      if (kinds.has("terrain")) (updateTerrainMesh(this.terrainMesh, this.world), this.rebuildWater()); // M9 render: lakes follow the ground
       if (kinds.has("paths") || kinds.has("terrain")) this.rebuildPaths();
       if (kinds.has("trails") || kinds.has("lifts")) {
         this.rebuildSki();
@@ -358,11 +368,17 @@ export class Game {
       d = this.world.catalog.economy.day;
     const lo = this.state.mode === "mountain" ? 25 : 12;
     const guestsNear = countNear(st.guests.filter((g) => g.act.k !== "gone" && g.act.k !== "sleep"), t.x, t.z, Math.min(80, Math.max(lo, this.rig.dist * 0.5)));
-    const liftsRunning = st.speed !== 0 && min >= d.liftsOpen && min < d.liftsClose;
+    const [lOpen, lClose] = st.season?.kind === "summer" ? this.sim.liftHours() : [d.liftsOpen, d.liftsClose];
+    const liftsRunning = st.speed !== 0 && min >= lOpen && min < lClose;
     const running = [...this.world.lifts.values()].filter((l) => !st.liftOps?.[l.id]?.closed && !st.liftOps?.[l.id]?.broken);
     const zoomFade = 1 - Math.min(1, Math.max(0, (this.rig.dist - 60) / 600));
     const liftNear = liftsRunning ? liftProximity(running, t.x, t.z, 40 + this.rig.dist * 0.25) * zoomFade : 0;
-    this.sound.ambience({ weather: st.weather?.kind ?? null, wind: st.weather?.wind ?? 0, minute: st.weather ? min : 600, mode: this.state.mode, guestsNear, liftNear, speed: st.speed, paused: st.speed === 0 || st.showReport != null });
+    // M9: summer ambience (lake lapping, bikes going by)
+    const season = seasonOf(st),
+      summer = season === "summer";
+    const waterNear = summer ? waterProximity((x, z) => this.world.terrain.groundAt(Math.floor(x), Math.floor(z)) === GROUND.water, t.x, t.z, Math.min(40, 20 + this.rig.dist * 0.1)) * zoomFade : 0;
+    const bikesNear = summer ? ridersNear(st.guests, (id) => this.world.trails.get(id)?.kind === "bike", t.x, t.z, Math.min(80, Math.max(lo, this.rig.dist * 0.5))) : 0;
+    this.sound.ambience({ weather: st.weather?.kind ?? null, wind: st.weather?.wind ?? 0, minute: st.weather ? min : 600, mode: this.state.mode, guestsNear, liftNear, speed: st.speed, paused: st.speed === 0 || st.showReport != null, season, temp: st.weather?.tempHigh, waterNear, bikesNear });
   }
   setOverlay(kind: OverlayKind): void {
     this.set({ overlay: kind });
@@ -370,7 +386,8 @@ export class Game {
   }
   private refreshOverlay(): void {
     this.overlayTimer = 0;
-    this.overlayView.update(this.state.overlay, this.sim.ski(), this.sim.state, (x, z) => this.world.heightAt(x, z));
+    if (this.state.overlay !== "none" && !overlayInSeason(this.state.overlay, seasonOf(this.sim.state))) this.set({ overlay: "none" });
+    this.overlayView.update(this.state.overlay, this.sim.ski(), this.sim.state, (x, z) => this.world.heightAt(x, z), this.world.trails);
   }
   /** Change resort operations (maintenance, avalanche control, snowmaking, season pass price). */
   setOps(change: Partial<Ops>): void {
@@ -432,13 +449,15 @@ export class Game {
   }
   private guestPose(g: Guest): GuestPose {
     switch (g.act.k) {
-      case "ski":
+      case "ski": // M9 render: riders on a bike trail are on a bike
+        return this.season === "summer" && this.world.trails.get(g.act.trail)?.kind === "bike" ? "bike" : "ski";
       case "slide":
-        return "ski";
+        return this.season === "summer" ? "walk" : "ski"; // M9 render: sightseers come back down on foot
       case "ride":
         return "ride";
       case "walk":
       case "mwalk":
+      case "hike": // M9 render: hikers walk the trail (x/z from the sim, heading from their movement)
         return "walk";
       default:
         return "stand";
@@ -459,8 +478,12 @@ export class Game {
       this.headings.set(g.id, p.heading);
       return { x, y, z, heading: p.heading };
     }
-    if (g.level === null) y = this.world.heightAt(x, z);
-    else {
+    if (g.level === null) {
+      y = this.world.heightAt(x, z);
+      // M9 render: hikers and riders stand on the raised trail ribbon, not under it
+      const tk = a.k === "hike" || a.k === "ski" ? this.world.trails.get(a.trail)?.kind : undefined;
+      if (tk === "hike" || tk === "bike") y += trailTop(tk, this.season) - 0.05;
+    } else {
       const lot = this.world.lotAtTile(Math.floor(x), Math.floor(z));
       const inside = lot && (g.level !== 0 || this.world.floors.has(floorKey(0, Math.floor(x), Math.floor(z), 0)));
       if (inside && this.state.mode !== "lot") return null; // under a roof: hidden from outside
@@ -760,14 +783,15 @@ export class Game {
     const trailRows: TrailRow[] = [...this.world.trails.values()].map((t) => ({
       id: t.id,
       name: t.name,
-      stats: net.stats.get(t.id)!,
+      stats: net.stats.get(t.id) ?? trailStats(this.world, t), // hiking trails aren't in the ski network
+      kind: t.kind ?? "ski",
       groom: t.groom,
       snow: t.snow,
       glade: t.glade,
       width: t.width,
       override: !!t.rating,
-      from: net.trailLinks.get(t.id)!.from,
-      to: net.trailLinks.get(t.id)!.to,
+      from: net.trailLinks.get(t.id)?.from ?? [],
+      to: net.trailLinks.get(t.id)?.to ?? [],
       issues: count("trailId", t.id),
     }));
     const liftRows: LiftRow[] = [...this.world.lifts.values()].map((l) => ({
@@ -883,8 +907,10 @@ export class Game {
     s.add(sun, sun.target);
     this.sun = sun;
     this.weatherView = new WeatherView(s, { sun, hemi });
+    this.season = seasonOf(this.world.sim); // M9 render: a loaded summer save is built summer from the start
     this.terrainMesh = buildTerrainMesh(this.world);
-    const sur = buildSurroundings(this.world.terrain, this.world.seed);
+    const sur = buildSurroundings(this.world.terrain, this.world.seed, this.season);
+    this.surroundings = sur;
     const forest = buildForest(this.world);
     this.villageForest = forest;
     this.mountainMesh = buildMountainMesh(this.world);
@@ -897,6 +923,34 @@ export class Game {
     this.rebuildLot(COMMONS);
     this.rebuildPaths();
     this.rebuildSki();
+    this.rebuildWater();
+  }
+
+  // M9 render: lakes (flat water in summer, ice in winter), rebuilt when the ground changes
+  private rebuildWater(): void {
+    if (this.waterMesh) this.scenery = this.scenery.filter((o) => o !== this.waterMesh);
+    disposeWater(this.waterMesh);
+    this.waterMesh = buildWaterMesh(this.world.terrain, this.season, this.world.seed);
+    if (!this.waterMesh) return;
+    this.scene.add(this.waterMesh);
+    this.scenery.push(this.waterMesh);
+  }
+
+  // M9 render: when the season changes, recolour the scene in place (terrain and mountain colours, valley walls, pines,
+  // trails, snowy roofs, lakes, guest clothes). No reload; timed in seasonSwitchMs.
+  private applySeason(): void {
+    const season = seasonOf(this.sim.state);
+    if (season === this.season) return;
+    const t0 = performance.now();
+    this.season = season;
+    updateTerrainMesh(this.terrainMesh, this.world);
+    setMountainSeason(this.mountainMesh, season);
+    setSurroundingsSeason(this.surroundings, season);
+    this.rebuildSki(); // trail looks by season; the forests are rebuilt with or without snow caps
+    this.rebuildWater();
+    for (const l of this.world.lots) if (lotHasSeasonalRoof(this.world, l)) this.rebuildLot(l.id);
+    this.guestsView.setSeason(season);
+    this.seasonSwitchMs = performance.now() - t0;
   }
 
   // ------------------------------------------------------------------ mountain: meshes
@@ -1181,7 +1235,9 @@ export class Game {
     // weather and time of day (before the first tick of a new game: the plain midday look)
     const st = this.sim.state;
     const fresh = !st.weather;
-    this.weatherView.setWeather(fresh ? null : st.weather!, fresh ? 600 : this.sim.minute());
+    this.applySeason(); // M9 render
+    this.weatherView.paused = st.speed === 0;
+    this.weatherView.setWeather(fresh ? null : st.weather!, fresh ? 600 : this.sim.minute(), this.season);
     this.weatherView.update(dt, this.rig.camera, this.rig.target, this.rig.dist);
     const t1 = performance.now();
     this.renderer.render(this.scene, this.rig.camera);

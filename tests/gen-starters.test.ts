@@ -691,10 +691,112 @@ const STARTER_BUILDERS: [string, (b: B) => Blueprint][] = [
       return b.capture("starter-outfitter", 10, 7, "Summit Outfitters: a ski & outdoor shop with displays, a checkout and a stock room.");
     },
   ],
+  [
+    "13-bikeshop",
+    (b) => {
+      // Trailhead Bike Shop: rental bikes, a repair stand and a checkout, with a parts room at the back
+      b.room(0, 0, 10, 7, { wall: "wall-log", floor: "floor-hickory-wide" });
+      b.wall(7, 0, 7, 3, { style: "wall-log" });
+      b.wall(7, 3, 10, 3, { style: "wall-log" });
+      b.floor(7, 0, 9, 2, "floor-concrete");
+      b.open("door-double", 4, 7, "h");
+      b.open("win-picture", 1, 7, "h");
+      b.open("win-picture", 7, 7, "h");
+      b.open("win-tall", 0, 3, "v");
+      b.open("win-tall", 10, 5, "v");
+      b.open("win-small", 8, 0, "h");
+      b.open("door-barn-slide", 7, 3, "h");
+      b.paintIn(3, 4, "wc-shiplap-cedar");
+      b.paintIn(8, 1, "wc-plaster@2");
+      b.paintOut("wc-barnboard");
+      // rental bikes along the back wall
+      b.obj("bike-rental-rack", 0, 0, 0, { sw: 0 });
+      b.obj("bike-rental-rack", 2, 0, 0, { sw: 1 });
+      b.obj("bike-rental-rack", 4, 0, 0, { sw: 2 });
+      b.obj("display-bike-helmets", 6, 0, 0);
+      // checkout
+      b.obj("counter-checkout-log", 3, 3, 0);
+      b.obj(O.register, 3, 3, 0);
+      // displays
+      b.obj("display-bike-helmets", 0, 2, 3, { sw: 1 });
+      b.obj("display-bike-showroom", 0, 4, 3);
+      b.obj("spinner-sunglasses", 6, 5, 0);
+      b.obj("banner-wall-pennant", 3, 6, 2);
+      // repair corner
+      b.obj("bike-repair-stand", 8, 3, 0);
+      b.obj("bike-pump-station", 9, 4, 0);
+      b.obj(O.bootBench, 8, 6, 2);
+      b.obj(O.pendant, 2, 2, 0);
+      b.obj(O.pendant, 5, 5, 0);
+      b.obj(O.pendant, 8, 5, 0);
+      // parts room
+      b.obj(O.shelf, 8, 0, 0);
+      b.obj(O.crates, 7, 0, 0);
+      b.obj(O.pendant, 8, 1, 0);
+      b.autoRoof("gable", "roof-metal", 32, 0.6);
+      return b.capture("starter-bikeshop", 10, 7, "Trailhead Bike Shop: rental bikes, a repair stand, helmets and a checkout. Summer only.");
+    },
+  ],
+  [
+    "14-boathouse",
+    (b) => {
+      // Lakeside Boathouse Café: a board-clad dining room with big lake windows, a kitchen and a restroom
+      b.room(0, 0, 10, 8, { wall: "wall-plaster", floor: "floor-teak" });
+      b.wall(0, 3, 10, 3);
+      b.wall(8, 0, 8, 3);
+      b.floor(0, 0, 7, 2, "floor-quarry-tile");
+      b.floor(8, 0, 9, 2, "floor-penny");
+      b.open("door-french", 4, 8, "h");
+      b.open("win-bay-tall", 1, 8, "h");
+      b.open("win-picture", 7, 8, "h");
+      b.open("win-picture", 0, 4, "v");
+      b.open("win-picture", 10, 4, "v");
+      b.open("win-tall", 0, 6, "v");
+      b.open("win-tall", 10, 6, "v");
+      b.open("win-small", 2, 0, "h");
+      b.open("door-dutch", 6, 3, "h");
+      b.open("door-pine", 9, 3, "h");
+      b.paintIn(5, 5, "wc-shiplap-cedar");
+      b.paintIn(3, 1, "wc-subway");
+      b.paintIn(9, 1, "wc-mosaic");
+      b.paintOut("wc-batten");
+      // kitchen
+      b.obj(O.range, 0, 0, 0);
+      b.obj(O.counter, 1, 0, 0);
+      b.obj(O.sinkCounter, 2, 0, 0);
+      b.obj(O.counter, 3, 0, 0);
+      b.obj(O.coffee, 3, 0, 0);
+      b.obj(O.fridge, 4, 0, 0);
+      b.obj(O.dishwasher, 5, 0, 0);
+      b.obj(O.shelf, 0, 2, 0);
+      b.obj(O.pendant, 2, 1, 0);
+      // restroom
+      b.obj(O.toilet, 9, 0, 0);
+      b.obj(O.vanity, 8, 0, 0);
+      b.obj(O.pendant, 9, 1, 0);
+      // service counter
+      b.obj(O.counter, 4, 4, 0);
+      b.obj(O.register, 4, 4, 0);
+      b.obj(O.pastry, 6, 4, 0);
+      b.obj(O.menuBoard, 2, 3, 0);
+      // lakeside dining
+      b.obj("picnic-table-lake", 1, 5, 0, { sw: 2 });
+      b.obj("table-cafe-bistro", 0, 3, 0);
+      b.obj("booth-horseshoe", 7, 6, 0);
+      b.obj("oars-crossed-wall", 0, 7, 3);
+      b.obj("life-ring-wall", 9, 7, 1);
+      b.obj(O.plant, 9, 4, 0);
+      b.obj(O.pendant, 2, 5, 0);
+      b.obj(O.pendant, 5, 6, 0);
+      b.obj(O.pendant, 8, 6, 0);
+      b.autoRoof("gable", "roof-metal", 35, 0.7);
+      return b.capture("starter-boathouse", 10, 8, "Lakeside Boathouse Café: a board-clad dining room with lake windows, a kitchen and a restroom.");
+    },
+  ],
 ];
 
 describe.skipIf(!process.env.GEN_STARTERS)("generate starter buildings", () => {
-  it("builds all twelve and writes data/blueprints", () => {
+  it("builds every starter and writes data/blueprints", () => {
     mkdirSync("data/blueprints", { recursive: true });
     for (const f of readdirSync("data/blueprints")) if (f.endsWith(".json")) unlinkSync(`data/blueprints/${f}`);
     const made: string[] = [];
@@ -716,6 +818,8 @@ describe.skipIf(!process.env.GEN_STARTERS)("generate starter buildings", () => {
         "10-gondola": "Gondola Base Station",
         "11-spa": "Alpenglow Spa",
         "12-outfitter": "Summit Outfitters",
+        "13-bikeshop": "Trailhead Bike Shop",
+        "14-boathouse": "Lakeside Boathouse Café",
       }[file]!;
       writeFileSync(`data/blueprints/${file}.json`, JSON.stringify(bp) + "\n");
       made.push(`${file}: ${bp.walls.length} walls, ${bp.objects.length} objects`);

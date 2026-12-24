@@ -11,6 +11,8 @@ export function TutorialCard({
   onSkip,
   onBack,
   canNext,
+  skipLabel = "Skip tutorial",
+  kind,
 }: {
   step: TutorialStep;
   index: number;
@@ -19,17 +21,21 @@ export function TutorialCard({
   onSkip: () => void;
   onBack: () => void;
   canNext: boolean;
+  /** M9: "Skip tips" for the summer steps */
+  skipLabel?: string;
+  /** M9: "summer" styles the card for the "Your first summer" steps */
+  kind?: "summer";
 }) {
   const last = index >= total - 1;
   const pct = Math.round(((index + (canNext && !step.info ? 1 : 0)) / Math.max(1, total - 1)) * 100);
   return (
-    <div class="tut-card" role="dialog" aria-label="Tutorial" data-testid="tutorial-card">
+    <div class={"tut-card" + (kind ? " " + kind : "")} role="dialog" aria-label="Tutorial" data-testid={kind === "summer" ? "summer-tutorial-card" : "tutorial-card"}>
       <div class="tut-top">
         <span class="tut-count">
           Step {index + 1} of {total}
         </span>
         <button class="tut-skip" onClick={onSkip} data-testid="tutorial-skip" title="Close the guide (restart it any time from ❔ Help)">
-          Skip tutorial
+          {skipLabel}
         </button>
       </div>
       <div class="tut-progress" data-testid="tutorial-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, pct)}>
@@ -137,6 +143,7 @@ const TIPS = [
   "Lifts: click the bottom station, then the top. Trails: drag down the hill from a lift's top.",
   "▶ starts the clock and ⏩ fast-forwards a day in a few seconds. 📊 Resort shows guests and money.",
   "The game saves by itself. Save, Load, Export and New game are in the Game menu at the top right.",
+  "Summer: paint hiking (🥾) and bike (🚵) trails, open a bike lift, and dig a lake with Terrain → Lake. Operations has the summer prices.",
 ];
 
 export function HelpCard({ onClose, onRestartTutorial }: { onClose: () => void; onRestartTutorial: () => void }) {

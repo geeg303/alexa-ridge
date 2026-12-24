@@ -9,9 +9,11 @@ import { BusinessPanel, VillageBar } from "./business";
 import { MountainBar } from "./mountain";
 import { GuestInspector, ResortPanel, SimClock } from "./resort";
 import { AlertsToast, MountainStatus, OpsPanel, ReportsTab, SeasonReportModal, WeatherBadge } from "./reports";
-import { OVERLAYS, type OverlayKind } from "../render/overlays";
+import { OVERLAYS, overlaysFor, type OverlayKind } from "../render/overlays";
 import { trailInfo } from "../core/sim/weather";
-import { canAdvance, loadTutorial, nextStep, saveTutorial, snapshot, TUTORIAL_STEPS, type TutorialState } from "../core/tutorial";
+import { canAdvance, loadTutorial, nextStep, saveTutorial, shouldStartSummerTutorial, snapshot, SUMMER_TUTORIAL_STEPS, TUTORIAL_STEPS, type TutorialState } from "../core/tutorial";
+import { groundLook, liftCarriesBikes, liftRunsIn, seasonOf } from "../core/season";
+import { activityCtx, markSummerTutorialDone, pickReport, seasonMonths } from "../game/summerApi";
 import { HelpButton, HelpCard, Spotlight, TutorialCard } from "./tutorial";
 import { SoundControl } from "./soundControl";
 
@@ -62,6 +64,27 @@ export function App({ game }: { game: Game }) {
     const id = setTimeout(() => updateTut({ ...tut!, step: n, completed: n >= TUTORIAL_STEPS.length }), 700);
     return () => clearTimeout(id);
   });
+  // ---- M9 "Your first summer": the first time the season is summer (not in automated tests); done is saved in the sim
+  const [stut, setStut] = useState(0);
+  const [sbase, setSbase] = useState(() => snapshot(w, sim));
+  const summerActive =
+    !tutActive && !navigator.webdriver && shouldStartSummerTutorial(sim) && stut < SUMMER_TUTORIAL_STEPS.length && sim.showReport == null && !s.naming;
+  const updateStut = (n: number) => {
+    if (n >= SUMMER_TUTORIAL_STEPS.length) markSummerTutorialDone(game);
+    setStut(n);
+    setSbase(snapshot(w, game.sim.state));
+  };
+  useEffect(() => {
+    if (!summerActive) return;
+    const n = nextStep(stut, { ...tctx, baseline: sbase }, sbase, SUMMER_TUTORIAL_STEPS);
+    if (n === stut) return;
+    const id = setTimeout(() => updateStut(n), 700);
+    return () => clearTimeout(id);
+  });
+  const season = seasonOf(sim);
+  const months = seasonMonths(w.catalog.weather, sim.season);
+  const actx = activityCtx(w);
+  const report = pickReport(sim.reports, sim.showReport, sim.showReportKind);
   return (
     <div class="ui">
       <header class={"topbar" + (s.mode === "lot" ? " lotmode" : "")}>
@@ -124,12 +147,12 @@ export function App({ game }: { game: Game }) {
       </header>
       <div class="simbar">
         <SimClock state={game.sim.state} open={w.catalog.economy.day.open} tickSeconds={w.catalog.economy.tickSeconds} onSpeed={(sp) => game.setSpeed(sp)} />
-        <WeatherBadge weather={sim.weather} forecast={sim.forecast} season={sim.season} kinds={w.catalog.weather.kinds} months={w.catalog.weather.season.months} />
+        <WeatherBadge weather={sim.weather} forecast={sim.forecast} season={sim.season} kinds={w.catalog.weather.kinds} months={months} />
         <button class={s.resortOpen ? "on" : ""} title="Your resort: money, guests, reports and operations" onClick={() => game.toggleResort()} data-testid="resort-toggle">
           📊 Resort
         </button>
         <select class="overlay-pick" value={s.overlay} title="Map overlay" onChange={(e) => game.setOverlay((e.target as HTMLSelectElement).value as OverlayKind)} data-testid="overlay-pick">
-          {OVERLAYS.map((o) => (
+          {overlaysFor(seasonOf(sim)).map((o) => (
             <option value={o.id}>{o.id === "none" ? "🗺 No overlay" : `🗺 ${o.name}`}</option>
           ))}
         </select>
@@ -161,6 +184,22 @@ export function App({ game }: { game: Game }) {
           />
         </>
       )}
+      {summerActive && (
+        <>
+          <Spotlight target={SUMMER_TUTORIAL_STEPS[stut].target} />
+          <TutorialCard
+            kind="summer"
+            skipLabel="Skip summer tips"
+            step={SUMMER_TUTORIAL_STEPS[stut]}
+            index={stut}
+            total={SUMMER_TUTORIAL_STEPS.length}
+            canNext={canAdvance(stut, { ...tctx, baseline: sbase }, sbase, SUMMER_TUTORIAL_STEPS)}
+            onNext={() => updateStut(stut + 1)}
+            onBack={() => updateStut(Math.max(0, stut - 1))}
+            onSkip={() => updateStut(SUMMER_TUTORIAL_STEPS.length)}
+          />
+        </>
+      )}
       {help && (
         <HelpCard
           onClose={() => setHelp(false)}
@@ -171,12 +210,10 @@ export function App({ game }: { game: Game }) {
         />
       )}
       <AlertsToast alerts={(sim.alerts ?? []).filter((a) => a.t >= sim.day * 1440 + game.sim.minute() - 40).slice(-3)} />
-      {sim.showReport != null && sim.reports?.find((r) => r.year === sim.showReport) && (
-        <SeasonReportModal report={sim.reports.find((r) => r.year === sim.showReport)!} onClose={() => game.dismissReport()} />
-      )}
+      {report && <SeasonReportModal report={report} onClose={() => game.dismissReport()} />}
 
       {s.guest !== null && game.sim.guest(s.guest) && (
-        <GuestInspector guest={game.sim.guest(s.guest)!} names={game.simNames()} onClose={() => game.selectGuest(null)} />
+        <GuestInspector guest={game.sim.guest(s.guest)!} names={game.simNames()} onClose={() => game.selectGuest(null)} actx={actx} />
       )}
       {s.mode === "village" && s.guest === null && (
         <aside class="lotpanel">
@@ -223,12 +260,13 @@ export function App({ game }: { game: Game }) {
           open={w.catalog.economy.day.open}
           tickSeconds={w.catalog.economy.tickSeconds}
           onSelectGuest={(id) => game.selectGuest(id)}
+          actx={actx}
           extra={[
-            { id: "reports", label: "Reports", icon: "📈", render: () => <ReportsTab state={sim} months={w.catalog.weather.season.months} names={game.simNames()} /> },
+            { id: "reports", label: "Reports", icon: "📈", render: () => <ReportsTab state={sim} months={months} names={game.simNames()} /> },
             {
               id: "conditions",
               label: "Conditions",
-              icon: "❄️",
+              icon: season === "summer" ? "🥾" : "❄️",
               render: () => (
                 <MountainStatus
                   names={game.simNames()}
@@ -239,6 +277,14 @@ export function App({ game }: { game: Game }) {
                   liftIds={[...w.lifts.keys()]}
                   open={w.catalog.economy.day.open}
                   tickSeconds={w.catalog.economy.tickSeconds}
+                  season={season}
+                  wet={sim.wet}
+                  trailOf={(id) => w.trails.get(id)}
+                  liftSummer={(id) => {
+                    const l = w.lifts.get(id);
+                    const d = l ? w.catalog.lifts.find((x) => x.id === l.def) : undefined;
+                    return { runs: !!d && liftRunsIn(d, "summer"), bikes: !!d && liftCarriesBikes(d) };
+                  }}
                 />
               ),
             },
@@ -255,6 +301,7 @@ export function App({ game }: { game: Game }) {
                   passHolders={sim.passHolders ?? 0}
                   passFair={w.catalog.weather.seasonPass.fairAt}
                   rating={sim.rating}
+                  season={season}
                 />
               ),
             },
@@ -468,15 +515,26 @@ function BuildTools({ game, s }: { game: Game; s: UIState }) {
       ["flatten", "Flatten"],
       ["smooth", "Smooth"],
       ["paint", "Paint ground"],
+      ["lake", "💧 Lake"],
+      ["drain", "Drain"],
     ] as const;
+    const season = seasonOf(game.world.sim);
     if (s.terrain.mode === "paint")
-      cards = cat.ground.map((g, i) => (
-        <Card key={g.id} on={s.item === String(i)} onClick={() => game.setItem(String(i))} title={g.name} sub={`${money(g.price)}/tile`} id={`ground-${g.id}`}>
-          <Swatch c={g.color} />
-          <Swatch c={g.alt} />
-        </Card>
-      ));
-    hint = "Drag on your lot (and up to 4 m around it). Ground under buildings stays put. One drag = one undo step.";
+      cards = cat.ground
+        .map((g, i) => ({ g, i, look: groundLook(g, season) }))
+        .filter(({ g }) => g.tool !== "water") // water only comes from the Lake tool
+        .map(({ g, i, look }) => (
+          <Card key={g.id} on={s.item === String(i)} onClick={() => game.setItem(String(i))} title={look.name} sub={`${money(g.price)}/tile`} id={`ground-${g.id}`}>
+            <Swatch c={look.color} />
+            <Swatch c={look.alt} />
+          </Card>
+        ));
+    hint =
+      s.terrain.mode === "lake"
+        ? "Paint water to make a lake. Docks, piers and beaches go at its edge. It freezes over in winter."
+        : s.terrain.mode === "drain"
+          ? "Drag over water to drain it back to grass."
+          : "Drag on your lot (and up to 4 m around it). Ground under buildings stays put. One drag = one undo step.";
     extra = (
       <>
         <div class="seg">

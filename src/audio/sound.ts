@@ -1,7 +1,8 @@
 // M8 procedural sound: every effect, ambience layer and the music bed is synthesized with WebAudio (no audio files).
+// M9 adds the summer: birds, insects and crickets, rain and thunder, water lapping, bike freewheels, two summer music cues.
 // The AudioContext is created lazily by unlock() on the first user gesture (browsers block audio before one). Without
 // WebAudio (node/vitest, odd browsers) every method is a silent no-op and nothing ever throws.
-import type { WeatherKind } from "../core/sim/types";
+import type { SeasonKind, WeatherKind } from "../core/sim/types";
 
 export type SfxName =
   | "click"
@@ -15,8 +16,9 @@ export type SfxName =
   | "trail"
   | "alert"
   | "alertBad"
-  | "season";
-export const SFX_NAMES: readonly SfxName[] = ["click", "place", "wall", "sell", "cash", "error", "undo", "lift", "trail", "alert", "alertBad", "season"];
+  | "season"
+  | "splash";
+export const SFX_NAMES: readonly SfxName[] = ["click", "place", "wall", "sell", "cash", "error", "undo", "lift", "trail", "alert", "alertBad", "season", "splash"];
 
 export type SoundMode = "village" | "lot" | "mountain";
 export interface AmbienceState {
@@ -28,6 +30,11 @@ export interface AmbienceState {
   liftNear: number; // 0..1 proximity of a running lift
   speed: number; // SimState.speed
   paused: boolean;
+  // ---- M9 (all optional: without them it sounds like winter, as before)
+  season?: SeasonKind; // absent = winter
+  temp?: number; // deg C now (summer insects like heat)
+  waterNear?: number; // 0..1 proximity of open water (lake lapping, summer only)
+  bikesNear?: number; // riders on bike trails around the camera target
 }
 
 export interface SoundSettings {
@@ -82,11 +89,12 @@ export function saveSettings(s: SoundSettings, storage: StorageLike | null = def
 const WIND_KIND: Record<WeatherKind, number> = { clear: 0.45, cloudy: 0.6, snow: 0.75, storm: 1, warm: 0.35, rain: 0.6, thunder: 0.9, heat: 0.25 };
 const WIND_FLOOR: Record<WeatherKind, number> = { clear: 0.04, cloudy: 0.07, snow: 0.1, storm: 0.3, warm: 0.03, rain: 0.08, thunder: 0.2, heat: 0.02 };
 const WIND_MODE: Record<SoundMode, number> = { mountain: 1, village: 0.55, lot: 0.4 };
-/** Wind layer loudness 0..1: stronger wind, stormier weather and the exposed mountain are louder. */
-export function windGain(kind: WeatherKind | null, wind: number, mode: SoundMode): number {
+/** Wind layer loudness 0..1: stronger wind, stormier weather and the exposed mountain are louder. Summer is calmer. */
+export function windGain(kind: WeatherKind | null, wind: number, mode: SoundMode, season?: SeasonKind): number {
   const k = kind ?? "clear";
   const w = clamp01((Number.isFinite(wind) ? wind : 0) / 70);
-  return clamp01((WIND_FLOOR[k] + (1 - WIND_FLOOR[k]) * Math.sqrt(w) * WIND_KIND[k]) * WIND_MODE[mode]);
+  const sum = season === "summer" ? (k === "thunder" ? 0.85 : 0.6) : 1;
+  return clamp01((WIND_FLOOR[k] + (1 - WIND_FLOOR[k]) * Math.sqrt(w) * WIND_KIND[k]) * WIND_MODE[mode] * sum);
 }
 
 /** Village murmur loudness 0..1: grows (and saturates) with nearby guests, much quieter at night. */
@@ -99,6 +107,79 @@ export function chatterGain(guestsNear: number, minute: number): number {
   const ramp = (a: number, b: number) => clamp01((m - a) / (b - a));
   const day = Math.min(ramp(420, 480), 1 - ramp(1140, 1260));
   return clamp01(crowd * (0.25 + 0.75 * day));
+}
+
+/** Piecewise-linear curve through [minute, value] points over the day (minute wraps at 1440). */
+function dayCurve(pts: [number, number][], minute: number): number {
+  const m = (((Number.isFinite(minute) ? minute : 600) % 1440) + 1440) % 1440;
+  for (let i = 1; i < pts.length; i++) {
+    const [a, va] = pts[i - 1],
+      [b, vb] = pts[i];
+    if (m <= b) return b > a ? va + ((vb - va) * (m - a)) / (b - a) : vb;
+  }
+  return pts[pts.length - 1][1];
+}
+// birds: a dawn chorus, quieter at midday, a little evening song
+const BIRD_DAY: [number, number][] = [[0, 0], [300, 0], [360, 1], [540, 1], [690, 0.45], [1080, 0.45], [1140, 0.55], [1260, 0], [1440, 0]];
+// cicadas: the hot middle of the day
+const INSECT_DAY: [number, number][] = [[0, 0], [600, 0], [720, 0.7], [840, 1], [1080, 1], [1200, 0.2], [1260, 0], [1440, 0]];
+// crickets: from dusk through the night
+const CRICKET_DAY: [number, number][] = [[0, 0.8], [240, 0.5], [330, 0], [1140, 0], [1230, 1], [1440, 0.8]];
+const BIRD_KIND: Partial<Record<WeatherKind, number>> = { clear: 1, warm: 1, heat: 0.7, cloudy: 0.7, rain: 0.2, thunder: 0.05 };
+const INSECT_KIND: Partial<Record<WeatherKind, number>> = { heat: 1, clear: 0.55, warm: 0.55, cloudy: 0.25 };
+const CRICKET_KIND: Partial<Record<WeatherKind, number>> = { clear: 1, warm: 1, heat: 1, cloudy: 0.9, rain: 0.25 };
+const RAIN_KIND: Partial<Record<WeatherKind, number>> = { rain: 0.5, thunder: 0.85 };
+/** Mean thunder rumbles per second on a thunderstorm day (about one every 18 s). */
+export const THUNDER_RATE = 1 / 18;
+
+/** Loudness 0..1 of each summer layer (and the thunder rate per second) for an ambience state. All 0 in winter, except
+ *  rain and thunder, which follow the weather kind alone (winter never has those kinds). */
+export interface SummerMix {
+  birds: number;
+  insects: number;
+  crickets: number;
+  rain: number;
+  water: number;
+  bikes: number;
+  thunderRate: number;
+}
+export function summerMix(st: Pick<AmbienceState, "weather" | "minute" | "mode" | "season" | "temp" | "waterNear" | "bikesNear">): SummerMix {
+  const k = st.weather ?? "clear";
+  const lot = st.mode === "lot";
+  const rain = clamp01((RAIN_KIND[k] ?? 0) * (lot ? 0.75 : 1));
+  const thunderRate = k === "thunder" ? THUNDER_RATE : 0;
+  if (st.season !== "summer") return { birds: 0, insects: 0, crickets: 0, rain, water: 0, bikes: 0, thunderRate };
+  const mode = (m: number, l: number) => (st.mode === "mountain" ? m : lot ? l : 1);
+  const heat = st.temp === undefined || !Number.isFinite(st.temp) ? 1 : 0.4 + 0.6 * clamp01((st.temp - 16) / 12);
+  const n = Number.isFinite(st.bikesNear) ? Math.max(0, st.bikesNear ?? 0) : 0;
+  return {
+    birds: clamp01(dayCurve(BIRD_DAY, st.minute) * (BIRD_KIND[k] ?? 0.5) * mode(0.8, 0.6)),
+    insects: clamp01(dayCurve(INSECT_DAY, st.minute) * (INSECT_KIND[k] ?? 0) * heat * mode(0.7, 0.5)),
+    crickets: clamp01(dayCurve(CRICKET_DAY, st.minute) * (CRICKET_KIND[k] ?? 0) * mode(0.8, 0.6)),
+    rain,
+    water: clamp01(clamp01(st.waterNear ?? 0) * (rain > 0 ? 0.7 : 1) * mode(0.8, 0.5)),
+    bikes: clamp01((1 - Math.exp(-n / 3)) * mode(1, 0.4)),
+    thunderRate,
+  };
+}
+
+/** Cheap waterNear: 1 at open water, falling to 0 at `range` m. `isWater(x, z)` tests one 1 m tile; samples every `step` m. */
+export function waterProximity(isWater: (x: number, z: number) => boolean, tx: number, tz: number, range: number, step = 2): number {
+  if (!(range > 0) || !Number.isFinite(tx) || !Number.isFinite(tz)) return 0;
+  let best = Infinity;
+  const st = Math.max(0.5, step);
+  for (let dz = -range; dz <= range; dz += st)
+    for (let dx = -range; dx <= range; dx += st) {
+      const d = Math.hypot(dx, dz);
+      if (d < best && d <= range && isWater(Math.floor(tx + dx), Math.floor(tz + dz))) best = d;
+    }
+  return best < range ? 1 - best / range : 0;
+}
+/** Cheap bikesNear: guests riding a bike trail (act "ski" on a trail `isBike` accepts) within `radius` m. */
+export function ridersNear(guests: Iterable<{ x: number; z: number; act: { k: string; trail?: string } }>, isBike: (trail: string) => boolean, tx: number, tz: number, radius: number, cap = 30): number {
+  const out: { x: number; z: number }[] = [];
+  for (const g of guests) if (g.act.k === "ski" && g.act.trail && isBike(g.act.trail)) out.push(g);
+  return countNear(out, tx, tz, radius, cap);
 }
 
 // pentatonic chord voicings, semitones from the root
@@ -115,12 +196,48 @@ const DARK: number[][] = [
   [-9, 3, 7, 10], // C C E G
 ];
 const ROOT: Record<WeatherKind, number> = { clear: 130.81, warm: 146.83, cloudy: 123.47, snow: 110, storm: 98, rain: 116.54, thunder: 98, heat: 146.83 };
-/** The music bed's chord for a step (changes every ~8 s): note frequencies in Hz, darker and lower in storms. */
-export function musicChord(step: number, kind: WeatherKind | null): number[] {
+// M9 summer cues. Sunny: a brighter major bed (I V vi IV in D). Rain and evening: soft major sevenths in C.
+const SUMMER_SUN: number[][] = [
+  [0, 4, 7, 14], // D F# A E
+  [-5, 2, 7, 11], // A E A C#
+  [-3, 4, 9, 12], // B F# B D
+  [-7, 0, 5, 9], // G D G B
+];
+const SUMMER_SOFT: number[][] = [
+  [0, 7, 11, 16], // C G B E
+  [-7, 0, 4, 9], // F C E A
+  [-3, 4, 7, 12], // A E G C
+  [2, 9, 12, 16], // D A C E
+];
+const SUMMER_ROOT: Partial<Record<WeatherKind, number>> = { clear: 146.83, heat: 146.83, warm: 146.83, cloudy: 130.81 };
+const SOFT_ROOT = 130.81;
+
+/** Which music cue plays: winter bright/dark (M8), summer sun or summer soft (rain, evening and night). Thunder and
+ *  storms are dark in any season. */
+export type MusicCue = "bright" | "dark" | "summer" | "summerSoft";
+export function musicCue(kind: WeatherKind | null, season?: SeasonKind, minute = 720): MusicCue {
   const k = kind ?? "clear";
-  const set = k === "storm" || k === "snow" ? DARK : BRIGHT;
+  if (k === "storm" || k === "snow" || k === "thunder") return "dark";
+  if (season !== "summer") return "bright";
+  const m = (((Number.isFinite(minute) ? minute : 720) % 1440) + 1440) % 1440;
+  if (k === "rain" || m >= 1140 || m < 360) return "summerSoft";
+  return "summer";
+}
+/** The music bed's chord for a step (changes every ~8 s): note frequencies in Hz, darker and lower in storms. */
+export function musicChord(step: number, kind: WeatherKind | null, season?: SeasonKind, minute = 720): number[] {
+  const k = kind ?? "clear";
+  const cue = musicCue(k, season, minute);
+  const set = cue === "dark" ? DARK : cue === "summer" ? SUMMER_SUN : cue === "summerSoft" ? SUMMER_SOFT : BRIGHT;
+  const root = cue === "summer" ? (SUMMER_ROOT[k] ?? SUMMER_ROOT.clear!) : cue === "summerSoft" ? SOFT_ROOT : ROOT[k];
   const i = ((Math.floor(step) % set.length) + set.length) % set.length;
-  return set[i].map((s) => ROOT[k] * Math.pow(2, s / 12));
+  return set[i].map((s) => root * Math.pow(2, s / 12));
+}
+/** Music bed tone colour for a cue: low-pass cutoff (Hz) and loudness (1 = M8 level). */
+export function cueTone(cue: MusicCue, kind: WeatherKind | null): { lowpass: number; vol: number } {
+  if (cue === "dark") return { lowpass: 700, vol: 1 };
+  if (cue === "summerSoft") return { lowpass: 950, vol: 0.8 };
+  if (cue === "summer") return { lowpass: kind === "cloudy" ? 1400 : 2000, vol: 1 };
+  return { lowpass: kind === "cloudy" ? 1100 : 1600, vol: 1 };
 }
 
 /** Minimum gap between two plays of the same effect (seconds). */
@@ -137,6 +254,7 @@ export const SFX_GAP: Record<SfxName, number> = {
   alert: 0.4,
   alertBad: 0.4,
   season: 1.5,
+  splash: 0.15,
 };
 /** Throttle: true (and records `now`, seconds) when `name` may play again; false while it's too soon. */
 export function throttleOk(lastTimes: Record<string, number>, name: string, now: number): boolean {
@@ -204,6 +322,14 @@ interface Layers {
   chatterBand2: BiquadFilterNode;
   hum: GainNode;
   humFilter: BiquadFilterNode;
+  // M9 summer
+  rain: GainNode;
+  water: GainNode;
+  waterBand: BiquadFilterNode;
+  insects: GainNode;
+  crickets: GainNode;
+  bikes: GainNode;
+  bikeLfo: OscillatorNode;
   sources: AudioScheduledSourceNode[];
 }
 
@@ -229,6 +355,9 @@ export class Sound {
   private chordStep = 0;
   private nextClank = 0;
   private gust = 0;
+  private nextBird = 0;
+  private nextCoast = 0;
+  private lastAmb = -1;
   private duck = 1;
   private detach: (() => void) | null = null;
   private disposed = false;
@@ -389,7 +518,60 @@ export class Sound {
       o.start();
       sources.push(o);
     }
-    return { wind, windBand, snow, chatter, chatterBand, chatterBand2, hum, humFilter, sources };
+    // M9 rain: a bright patter band plus a low roar
+    const rain = gain(ctx, 0, amb);
+    const rainHi = filter(ctx, "bandpass", 3200, 0.6, rain);
+    const rainLo = filter(ctx, "lowpass", 500, 0.4, gain(ctx, 0.6, rain));
+    const rn = this.loopNoise(ctx, 0.4);
+    rn.connect(rainHi);
+    rn.connect(rainLo);
+    sources.push(rn);
+    // water lapping: low band noise; the tick swells it slowly
+    const water = gain(ctx, 0, amb);
+    const waterBand = filter(ctx, "bandpass", 380, 1.4, water);
+    const wa = this.loopNoise(ctx, 1.1);
+    wa.connect(waterBand);
+    sources.push(wa);
+    // cicadas: a narrow high band of noise, buzzed by a fast square LFO
+    const insects = gain(ctx, 0, amb);
+    const buzz = this.lfoGain(ctx, "square", 38, insects, sources);
+    const ins = this.loopNoise(ctx, 1.7);
+    ins.connect(filter(ctx, "bandpass", 5200, 9, buzz));
+    sources.push(ins);
+    // crickets: a high sine, pulsed fast, in slow chirp groups
+    const crickets = gain(ctx, 0, amb);
+    const groups = this.lfoGain(ctx, "square", 1.6, crickets, sources);
+    const pulses = this.lfoGain(ctx, "square", 28, groups, sources);
+    const cr = ctx.createOscillator();
+    cr.type = "sine";
+    cr.frequency.value = 4400;
+    cr.connect(pulses);
+    cr.start();
+    sources.push(cr);
+    // bike freewheel: clicky high noise gated by a square LFO whose rate falls as the wheel coasts
+    const bikes = gain(ctx, 0, amb);
+    const gate = gain(ctx, 0.5, bikes);
+    const bikeLfo = ctx.createOscillator();
+    bikeLfo.type = "square";
+    bikeLfo.frequency.value = 12;
+    bikeLfo.connect(gain(ctx, 0.5, gate.gain as unknown as AudioNode));
+    bikeLfo.start();
+    sources.push(bikeLfo);
+    const bn = this.loopNoise(ctx, 0.2);
+    bn.connect(filter(ctx, "bandpass", 4200, 2.5, gate));
+    sources.push(bn);
+    return { wind, windBand, snow, chatter, chatterBand, chatterBand2, hum, humFilter, rain, water, waterBand, insects, crickets, bikes, bikeLfo, sources };
+  }
+  /** A gain into `to` whose level swings 0..1 with an LFO (amplitude modulation). */
+  private lfoGain(ctx: Ctx, type: OscillatorType, hz: number, to: AudioNode, sources: AudioScheduledSourceNode[]): GainNode {
+    const g = gain(ctx, 0.5, to);
+    const lfo = ctx.createOscillator();
+    lfo.type = type;
+    lfo.frequency.value = hz;
+    lfo.connect(gain(ctx, 0.5, g.gain as unknown as AudioNode));
+    lfo.start();
+    sources.push(lfo);
+    return g;
   }
 
   private applyLevels(): void {
@@ -477,6 +659,13 @@ export class Sound {
           });
           for (const f of [261.63, 329.63, 392]) this.tone(t + 0.33, f, f, 1.2, 0.05, "sine", 0.08);
           break;
+        case "splash": // water: a wet noise burst falling in pitch, then a few bubbles
+          this.burst(t, 0.35, 0.3, "bandpass", 1800, 350, 0.9, 0.006);
+          this.burst(t, 0.12, 0.12, "highpass", 4500, 2500, 0.7);
+          this.tone(t + 0.06, 520, 900, 0.07, 0.06, "sine", 0.004);
+          this.tone(t + 0.15, 700, 1250, 0.06, 0.05, "sine", 0.004);
+          this.tone(t + 0.23, 600, 1050, 0.05, 0.035, "sine", 0.004);
+          break;
       }
     } catch {
       /* never let sound break the game */
@@ -507,11 +696,11 @@ export class Sound {
     this.voice(o, t + dur + 0.05);
   }
   /** Filtered noise burst with a swept filter. */
-  private burst(t: number, dur: number, vol: number, type: BiquadFilterType, f0: number, f1: number, q: number, attack = 0.002): void {
+  private burst(t: number, dur: number, vol: number, type: BiquadFilterType, f0: number, f1: number, q: number, attack = 0.002, bus?: AudioNode): void {
     const ctx = this.ctx!;
     const src = ctx.createBufferSource();
     src.buffer = this.noise;
-    const g = envelope(ctx, t, attack, dur, vol, this.sfxBus!);
+    const g = envelope(ctx, t, attack, dur, vol, bus ?? this.sfxBus!);
     const fl = filter(ctx, type, f0, q, g);
     if (f1 !== f0) fl.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
     src.connect(fl);
@@ -543,7 +732,7 @@ export class Sound {
       // wind with slow random gusts
       this.gust += (Math.random() - 0.5) * 0.35;
       this.gust *= 0.9;
-      const wg = windGain(st.weather, st.wind, st.mode);
+      const wg = windGain(st.weather, st.wind, st.mode, st.season);
       const gust = Math.max(-0.4, Math.min(0.6, this.gust + 0.18 * Math.sin(now * 0.37) + 0.1 * Math.sin(now * 1.13)));
       ramp(L.wind.gain, 0.55 * wg * (1 + gust * 0.6), now, 0.6);
       ramp(L.windBand.frequency, 260 + 900 * wg + 300 * gust, now, 0.8);
@@ -566,9 +755,31 @@ export class Sound {
           this.nextClank = now + Math.max(0.7, 2.6 / Math.sqrt(sp)) * (0.85 + 0.3 * Math.random());
         }
       } else this.nextClank = Math.max(this.nextClank, now + 0.5);
+      // M9 summer layers (all silent in winter)
+      const sm = summerMix(st);
+      const dt = this.lastAmb >= 0 && now > this.lastAmb ? Math.min(2, now - this.lastAmb) : 0;
+      this.lastAmb = now;
+      ramp(L.rain.gain, 0.5 * sm.rain, now, 1.2);
+      ramp(L.water.gain, 0.3 * sm.water * (0.55 + 0.35 * Math.sin(now * 1.1) + 0.25 * Math.random()), now, 0.35);
+      ramp(L.waterBand.frequency, 300 + 220 * Math.random(), now, 0.3);
+      ramp(L.insects.gain, 0.1 * sm.insects * (0.8 + 0.3 * Math.sin(now * 0.21)), now, 1.2);
+      ramp(L.crickets.gain, 0.05 * sm.crickets, now, 1.5);
+      if (!paused && sm.birds > 0.02) {
+        if (now >= this.nextBird) {
+          this.bird(now + 0.02, sm.birds);
+          this.nextBird = now + (0.5 + 2.5 * Math.random()) / (0.3 + sm.birds);
+        }
+      } else this.nextBird = Math.max(this.nextBird, now + 0.5);
+      if (!paused && sm.bikes > 0.02) {
+        if (now >= this.nextCoast) {
+          this.coast(now + 0.02, sm.bikes);
+          this.nextCoast = now + (1.5 + 4 * Math.random()) / (0.3 + sm.bikes);
+        }
+      } else this.nextCoast = Math.max(this.nextCoast, now + 0.5);
+      if (!paused && sm.thunderRate > 0 && dt > 0 && Math.random() < 1 - Math.exp(-sm.thunderRate * dt)) this.rumble(now + 0.05);
       // generative music bed
       if (now >= this.nextChord) {
-        if (this.s.music > 0 && !this.s.muted) this.chord(now + 0.05, musicChord(this.chordStep, st.weather), kind);
+        if (this.s.music > 0 && !this.s.muted) this.chord(now + 0.05, musicChord(this.chordStep, st.weather, st.season, st.minute), musicCue(st.weather, st.season, st.minute), kind);
         this.chordStep++;
         this.nextChord = now + 8;
       }
@@ -593,10 +804,54 @@ export class Sound {
     this.tone(t + 0.07, 140, 100, 0.1, vol, "sine", 0.002, undefined, bus);
   }
 
-  private chord(t: number, freqs: number[], kind: WeatherKind): void {
+  /** Room for `n` more ambience voices while leaving headroom for effects. */
+  private ambRoom(n: number): boolean {
+    const now = this.ctx?.currentTime ?? 0;
+    if (this.voiceEnds.length + n > MAX_VOICES - 8) this.voiceEnds = this.voiceEnds.filter((e) => e > now);
+    return this.voiceEnds.length + n <= MAX_VOICES - 8;
+  }
+  /** A bird: a few quick up-sweeps (chirps) or a short trill, at a random pitch. */
+  private bird(t: number, g: number): void {
+    const trill = Math.random() < 0.35;
+    const n = trill ? 4 + Math.floor(Math.random() * 3) : 1 + Math.floor(Math.random() * 3);
+    if (!this.ambRoom(n)) return;
+    const bus = this.ambBus!;
+    const base = 2200 + Math.random() * 2600;
+    const vol = 0.045 * g * (0.6 + 0.6 * Math.random());
+    for (let i = 0; i < n; i++) {
+      if (trill) {
+        const f = base * (i % 2 ? 1.12 : 1);
+        this.tone(t + i * 0.07, f, f * 0.96, 0.05, vol * 0.8, "sine", 0.004, undefined, bus);
+      } else {
+        const f = base * (0.9 + 0.2 * Math.random());
+        this.tone(t + i * (0.12 + Math.random() * 0.08), f, f * 1.35, 0.08, vol, "sine", 0.006, undefined, bus);
+      }
+    }
+  }
+  /** A bike coasting past: the freewheel ticks fast, slows and fades. */
+  private coast(t: number, g: number): void {
+    const L = this.layers!;
+    const len = 0.6 + Math.random() * 0.9;
+    L.bikes.gain.setTargetAtTime(0.07 * g * (0.6 + 0.5 * Math.random()), t, 0.08);
+    L.bikes.gain.setTargetAtTime(0, t + len, 0.35);
+    L.bikeLfo.frequency.setTargetAtTime(14 + 6 * Math.random(), t, 0.02);
+    L.bikeLfo.frequency.setTargetAtTime(6, t + 0.1, len * 0.6);
+  }
+  /** Distant thunder: low-passed noise with a slow swell and a long decay; sometimes a near crack first. */
+  private rumble(t: number): void {
+    if (!this.ambRoom(3)) return;
+    const bus = this.ambBus!;
+    const near = Math.random() < 0.3;
+    const dur = 4 + Math.random() * 3;
+    if (near) this.burst(t, 0.25, 0.22, "highpass", 2500, 900, 0.7, 0.003, bus);
+    this.burst(t + (near ? 0.05 : 0), dur, near ? 0.6 : 0.4, "lowpass", near ? 500 : 320, 70, 0.8, 0.25 + Math.random() * 0.4, bus);
+    this.burst(t + 0.3, dur * 0.8, 0.3, "bandpass", 90, 60, 1.2, 0.5, bus);
+  }
+
+  private chord(t: number, freqs: number[], cue: MusicCue, kind: WeatherKind): void {
     const ctx = this.ctx!;
-    const dark = kind === "storm" || kind === "snow";
-    const out = filter(ctx, "lowpass", dark ? 700 : kind === "cloudy" ? 1100 : 1600, 0.4, this.musicBus!);
+    const tone = cueTone(cue, kind);
+    const out = filter(ctx, "lowpass", tone.lowpass, 0.4, gain(ctx, tone.vol, this.musicBus!));
     const dur = 11; // overlaps the next chord (every 8 s)
     freqs.forEach((f, i) => {
       for (const [type, det, vol] of [
