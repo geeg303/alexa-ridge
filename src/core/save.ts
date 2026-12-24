@@ -9,7 +9,7 @@ import { OLD_START_MONEY, START_MONEY, World, type BizSettings } from "./world";
 import type { Trail } from "./trails";
 import type { Lift } from "./lifts";
 
-export const SAVE_VERSION = 5; // v2 adds paths and business settings; v3 trails and lifts; v4 the $10M starting budget; v5 the simulation
+export const SAVE_VERSION = 6; // v2 adds paths and business settings; v3 trails and lifts; v4 the $10M starting budget; v5 the simulation; v6 summer (trail kinds, water, summer sim state)
 export const SAVE_TAG = "alexa-ridge";
 
 export interface SaveFile {

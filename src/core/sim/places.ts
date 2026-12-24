@@ -6,7 +6,7 @@ import { triFromIndex } from "../rooms";
 import type { World } from "../world";
 import { nodeOf, walkable, type NavGraph } from "./nav";
 
-export type Service = "ticket" | "rental" | "food" | "bar" | "shop" | "spa" | "play" | "warm" | "toilet" | "checkin" | "park";
+export type Service = "ticket" | "rental" | "food" | "bar" | "shop" | "spa" | "play" | "warm" | "toilet" | "checkin" | "park" | "bikes" | "lake";
 
 export interface LodgingRoom {
   id: string; // room id
@@ -53,7 +53,17 @@ const SERVICES: Record<string, Service[]> = {
   events: ["play"],
   park: ["park"],
   shuttle: [],
+  // M9 summer
+  bikeRental: ["bikes", "warm"],
+  beach: ["lake"],
+  swimDock: ["lake"],
+  boatRental: ["lake"],
+  fishing: ["lake"],
+  minigolf: ["play"],
+  alpineSlide: ["play"],
 };
+/** Guests at once for object-based businesses. */
+const AMENITY_CAPACITY: Record<string, number> = { rink: 40, tubing: 24, events: 80, beach: 40, swimDock: 20, boatRental: 16, fishing: 12, minigolf: 24, alpineSlide: 20 };
 /** Room types where each service happens (all of the business's rooms if none match). */
 const ROOMS_FOR: Partial<Record<Service, string[]>> = {
   food: ["dining", "bar", "lounge"],
@@ -61,6 +71,7 @@ const ROOMS_FOR: Partial<Record<Service, string[]>> = {
   ticket: ["lobby"],
   checkin: ["lobby"],
   rental: ["rental"],
+  bikes: ["rental"],
   shop: ["retail"],
   spa: ["spa"],
   warm: ["lobby", "lounge", "dining", "bar"],
@@ -134,7 +145,7 @@ export function buildPlaces(world: World, g: NavGraph): Place[] {
     if (services.includes("food") || services.includes("bar")) capacity = Math.max(4, seats);
     else if (services.includes("shop")) capacity = Math.max(4, Math.round(area / 3));
     else if (services.includes("spa")) capacity = Math.max(3, b.rooms.reduce((t, r) => t + r.info.objects.length, 0));
-    else if (b.objects.length) capacity = b.def.id === "rink" ? 40 : b.def.id === "tubing" ? 24 : b.def.id === "events" ? 80 : 30;
+    else if (b.objects.length) capacity = AMENITY_CAPACITY[b.def.id] ?? 30;
     // staffing: any needed role with nobody = closed
     let staff = 1;
     let closedWhy: string | null = null;

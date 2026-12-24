@@ -36,6 +36,8 @@ export type Activity =
 export type Intent =
   | { k: "use"; place: string; service: string }
   | { k: "lift"; lift: string }
+  /** M9: walk to a hiking trail's trailhead and hike it out and back */
+  | { k: "hike"; trail: string }
   | { k: "room" }
   | { k: "leave" }
   | { k: "none" };

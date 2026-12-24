@@ -171,7 +171,9 @@ describe("the season in the sim", () => {
     const cat: Catalog = { ...catalog, economy: { ...catalog.economy, arrivals: { ...catalog.economy.arrivals, maxGuests: 40 } } };
     const { w } = demo(cat);
     const sim = new Sim(w, newSim(w, 2026));
-    sim.runDays(W.season.length);
+    sim.runDays(1);
+    sim.state.ops!.summer = false; // M9: winter-only resort, so the next season is the next winter
+    sim.runDays(W.season.length - 1);
     const s = sim.state;
     expect(s.reports).toHaveLength(1);
     const r = s.reports![0];

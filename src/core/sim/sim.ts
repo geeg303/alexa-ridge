@@ -9,8 +9,11 @@ import { hasFloor, Nav, nearestWalkable, nodeOf, type NavGraph } from "./nav";
 import { buildPlaces, type Place, type Service } from "./places";
 import { Rng } from "./rng";
 import { afterTrail, buildSkiGraph, chooseBranch, chooseLift, chooseTrail, liftPoint, liftSuits, liftTrailStart, trailPoint, type SkiGraph } from "./skiNav";
-import { breakdownChance, defaultOps, emptySeasonReport, filterGraph, finishControl, firstWeather, morningSnow, newLiftOps, nightlyLiftCare, passBuyers, rollWeather, seasonDate, weatherClosures } from "./weather";
-import { emptyLedger, type Activity, type ArchetypeId, type Guest, type Intent, type Needs, type SimState, type Skill } from "./types";
+import { breakdownChance, defaultOps, emptySeasonReport, filterGraph, finishControl, firstWeather, morningSnow, morningWet, newLiftOps, nightlyLiftCare, passBuyers, rollWeather, seasonCalendar, seasonDate, summerOps, summerPassBuyers, weatherClosures } from "./weather";
+import { emptyLedger, type Activity, type ArchetypeId, type Guest, type Intent, type Needs, type SeasonKind, type SimState, type Skill, type SummerArchetypeId } from "./types";
+import { buildHikes, hikePoint, hikeWeight, type Hike } from "./hikeNav";
+import { bizInSeason, liftCarriesBikes, liftRunsIn } from "../season";
+import { trailKind } from "../trails";
 
 export const NEEDS: NeedId[] = ["energy", "hunger", "warmth", "fun", "bathroom", "shopping"];
 /** Real-time ticks per second at each speed (1 tick = economy.tickSeconds of game time; 1x = 18 game seconds a second, a day in about 47 minutes). */
@@ -29,9 +32,16 @@ const USE: Record<Service, { min: [number, number]; need?: NeedId; gain: number;
   warm: { min: [10, 20], need: "warmth", gain: 0, extra: { energy: 8 }, income: "other" },
   toilet: { min: [3, 5], need: "bathroom", gain: 100, income: "other" },
   checkin: { min: [3, 5], gain: 0, income: "rooms" },
+  // M9 summer
+  bikes: { min: [6, 10], gain: 0, income: "bike rentals" },
+  lake: { min: [30, 70], need: "fun", gain: 40, extra: { warmth: 35, energy: -5 }, income: "lake" },
 };
 
 const clamp = (v: number, a = 0, b = 100) => Math.max(a, Math.min(b, v));
+type Opt = { score: number; run: () => void };
+type Want = (svc: Service, score: number, label?: string) => boolean;
+/** Ledger categories for running costs (dailyCosts keys -> report categories). */
+const COST_LABEL: Record<string, string> = { paths: "buildings", maintenance: "lifts", trailCrew: "trail crew" };
 
 export function newSim(world: World, seed = world.seed): SimState {
   const st: SimState = {
@@ -60,6 +70,10 @@ interface Caches {
   exit: number;
   /** per nav node: 1 = indoors on the ground floor (a floored tile) */
   inside: Uint8Array;
+  /** M9: hiking trails */
+  hikes: Map<string, Hike>;
+  /** M9: number of lake amenities (they bring summer visitors) */
+  lakes: number;
 }
 
 export class Sim {
@@ -98,22 +112,50 @@ export class Sim {
       const places = buildPlaces(this.world, g);
       const inside = new Uint8Array(g.count);
       for (let i = 0; i < g.count; i++) if (g.level[i] !== 0 || hasFloor(this.world, 0, g.x[i], g.y[i])) inside[i] = 1;
-      this.c = { places, byId: new Map(places.map((p) => [p.id, p])), ski: buildSkiGraph(this.world), version: v, exit: this.findExit(g), inside };
+      const ski = buildSkiGraph(this.world);
+      const lakes = places.filter((p) => p.services.includes("lake") && p.staff > 0).length;
+      this.c = { places, byId: new Map(places.map((p) => [p.id, p])), ski, version: v, exit: this.findExit(g), inside, hikes: buildHikes(this.world, ski), lakes };
     }
     return this.c;
   }
-  /** Today's ski graph for choices: closed runs and stopped lifts left out. */
+  /** The season the resort is in (M9). */
+  season(): SeasonKind {
+    return this.state.season?.kind ?? "winter";
+  }
+  /** Today's ski graph for choices: closed runs and stopped lifts left out. In summer: the bike park (bike trails and
+   *  lifts that carry bikes). */
   openSki(): SkiGraph {
     const c = this.caches();
-    const key = `${c.version}:${this.condV}`;
+    const summer = this.season() === "summer";
+    const key = `${c.version}:${this.condV}:${summer ? "s" : "w"}`;
     if (!this.openG || this.openG.key !== key) {
       const s = this.state;
-      const ct = new Set(Object.entries(s.snow ?? {}).filter(([, v]) => v.closed).map(([k]) => k));
-      for (const t of this.world.trails.values()) if (t.closed) ct.add(t.id);
+      const ct = new Set(Object.entries((summer ? s.wet : s.snow) ?? {}).filter(([, v]) => v.closed).map(([k]) => k));
+      for (const t of this.world.trails.values()) if (t.closed || (summer ? trailKind(t) !== "bike" : trailKind(t) !== "ski")) ct.add(t.id);
       const cl = new Set(Object.entries(s.liftOps ?? {}).filter(([, v]) => v.closed || v.broken).map(([k]) => k));
+      if (summer) for (const l of this.world.lifts.values()) if (!liftCarriesBikes(this.world.catalog.lift(l.def))) cl.add(l.id);
       this.openG = { key, g: filterGraph(c.ski, ct, cl) };
     }
     return this.openG.g;
+  }
+  /** M9: lifts running today for sightseeing (any summer lift that isn't stopped), reachable on foot from the village. */
+  sightLifts(): string[] {
+    const c = this.caches();
+    const s = this.state;
+    const out: string[] = [];
+    for (const l of c.ski.lifts.values()) {
+      const lo = s.liftOps?.[l.id];
+      if (!l.walk || lo?.closed || lo?.broken) continue;
+      if (!liftRunsIn(this.world.catalog.lift(this.world.lifts.get(l.id)!.def), "summer")) continue;
+      out.push(l.id);
+    }
+    return out;
+  }
+  /** Lift opening hours today (minutes of the day): summer hours come from Operations. */
+  liftHours(): [number, number] {
+    if (this.season() !== "summer") return [this.eco.day.liftsOpen, this.eco.day.liftsClose];
+    const h = this.state.ops?.summerHours ?? [9, 17];
+    return [h[0] * 60, h[1] * 60];
   }
   private alert(kind: NonNullable<SimState["alerts"]>[number]["kind"], text: string, bad: boolean): void {
     const s = this.state;
@@ -196,6 +238,8 @@ export class Sim {
       this.decay(g, c);
       this.act(g, c, minute);
     }
+    const [liftsOpen, liftsClose] = this.liftHours();
+    if (s.weather?.kind === "thunder" && this.season() === "summer") this.lightning(minute, c);
     // lift boarding
     for (const [id, ls] of Object.entries(s.lifts)) {
       const lift = c.ski.lifts.get(id);
@@ -222,13 +266,13 @@ export class Sim {
           }
         continue;
       }
-      const open = minute >= eco.day.liftsOpen && minute < eco.day.liftsClose;
+      const open = minute >= liftsOpen && minute < liftsClose;
       if (open && lo && ls.rides > 0) {
         const age = Math.max(0, (s.season?.year ?? 1) - lo.built);
         if (this.rng.chance(breakdownChance(this.world.catalog.weather, s.ops!, lo, age, eco.tickSeconds))) this.breakDown(id, lift.name, lo);
       }
       if (!open) {
-        if (ls.queue.length && minute >= eco.day.liftsClose)
+        if (ls.queue.length && minute >= liftsClose)
           for (const gid of ls.queue.splice(0)) {
             const g = this.guest(gid);
             if (g) (this.think(g, `${lift.name} closed for the day`, 0), this.toVillage(g, c, g.x, g.z));
@@ -256,7 +300,7 @@ export class Sim {
     }
     // running costs are paid as the day goes (wages, lift power, upkeep), so the money ticks down between sales
     const dayTicks = ((eco.day.close - eco.day.open) * 60) / eco.tickSeconds;
-    for (const [k, v] of Object.entries(s.dayCosts ?? {})) this.spend(k === "paths" ? "buildings" : k === "maintenance" ? "lifts" : k, (v ?? 0) / dayTicks);
+    for (const [k, v] of Object.entries(s.dayCosts ?? {})) this.spend(COST_LABEL[k] ?? k, (v ?? 0) / dayTicks);
     const onSite = s.guests.reduce((t, g) => t + (g.act.k !== "gone" ? 1 : 0), 0);
     s.today.peak = Math.max(s.today.peak, onSite);
     s.tick++;
@@ -270,7 +314,7 @@ export class Sim {
     const eco = this.eco;
     const c = this.caches();
     s.today = emptyLedger(s.day);
-    this.state.dayCosts = { ...dailyCosts(this.world) } as Record<string, number>;
+    this.state.dayCosts = { ...dailyCosts(this.world, this.season()) } as Record<string, number>;
     s.using = {};
     for (const ls of Object.values(s.lifts)) (ls.queue = []), (ls.riders = 0), (ls.rides = 0), (ls.board = 0);
     const ticksAt = (min: number) => Math.round(((min - eco.day.open) * 60) / eco.tickSeconds);
@@ -293,9 +337,17 @@ export class Sim {
     const mult = this.morning();
     // day visitors
     const ar = eco.arrivals;
-    const lifts = c.ski.lifts.size,
-      trails = c.ski.trails.size;
-    let n = ar.base + ar.perStar * s.rating + (lifts ? ar.perLift * lifts + ar.perTrail * trails : ar.noSkiing);
+    let n: number;
+    if (this.season() === "summer") {
+      const A = eco.summer.arrivals;
+      const lifts = [...this.world.lifts.values()].filter((l) => liftRunsIn(this.world.catalog.lift(l.def), "summer")).length;
+      const trails = [...this.world.trails.values()].filter((t) => trailKind(t) !== "ski").length;
+      n = (A.base + A.perStar * s.rating + A.perLift * lifts + A.perTrail * trails + A.perLake * Math.min(2, c.lakes)) * A.mult;
+    } else {
+      const lifts = c.ski.lifts.size,
+        trails = [...this.world.trails.values()].filter((t) => trailKind(t) === "ski").length;
+      n = ar.base + ar.perStar * s.rating + (lifts ? ar.perLift * lifts + ar.perTrail * trails : ar.noSkiing);
+    }
     n *= (1 + this.rng.range(-ar.jitter, ar.jitter)) * mult;
     n = Math.min(ar.maxGuests - s.guests.length, Math.round(n));
     const pend: [number, "day" | "lodging"][] = [];
@@ -369,7 +421,8 @@ export class Sim {
     const s = this.state;
     const data = this.world.catalog.guests;
     const r = this.rng;
-    const arch = data.archetypes[r.weighted(data.archetypes.map((a) => a.share))];
+    const pool: { id: string; share: number; skill: number[]; budget: 0 | 1 | 2; gear: number }[] = this.season() === "summer" ? data.summer.archetypes : data.archetypes;
+    const arch = pool[r.weighted(pool.map((a) => a.share))];
     const skill = Math.max(0, r.weighted(arch.skill)) as Skill;
     const needs = {} as Needs;
     for (const k of NEEDS) needs[k] = r.range(data.needs.start[k][0], data.needs.start[k][1]);
@@ -381,7 +434,7 @@ export class Sim {
     const g: Guest = {
       id,
       name: `${r.pick(data.names)} ${r.pick(data.surnames)}`,
-      arch: arch.id as ArchetypeId,
+      arch: arch.id as ArchetypeId | SummerArchetypeId,
       skill,
       budget: arch.budget,
       stay: lodging ? { kind: "lodging", place: lodging[1], room: lodging[2], nightsLeft: r.int(this.eco.lodging.nights[0], this.eco.lodging.nights[1]), checkedIn: false } : { kind: "day" },
@@ -407,7 +460,11 @@ export class Sim {
       (s.booked[g.stay.room] ??= []).push(id);
       s.today.lodgers++;
     } else s.today.arrivals++;
-    this.think(g, g.stay.kind === "lodging" ? "Checking in for a few nights!" : pass ? "Season pass day!" : "Here for a day on the mountain", 1);
+    if (this.season() === "summer") {
+      const does = this.does(g);
+      if (!does.includes("bike")) g.gear = true; // only riders need a bike
+      this.think(g, g.stay.kind === "lodging" ? "Checking in for a few nights!" : pass ? "Summer pass day!" : does.includes("bike") ? "Here to ride the bike park" : does.includes("hike") ? "Here for a hike in the mountains" : "Here for a summer day out", 1);
+    } else this.think(g, g.stay.kind === "lodging" ? "Checking in for a few nights!" : pass ? "Season pass day!" : "Here for a day on the mountain", 1);
     s.guests.push(g);
     this.index.set(id, g);
     if (exit < 0) this.depart(g);
@@ -431,18 +488,22 @@ export class Sim {
   /** Per-tick need changes for each activity class and place (built once per weather kind; decay tables are data). */
   private rates: { key: string; table: Map<string, Float64Array> } | null = null;
   private rateTable(): Map<string, Float64Array> {
-    const kind = this.state.weather?.kind ?? "none";
+    const summer = this.season() === "summer";
+    const kind = (this.state.weather?.kind ?? "none") + (summer ? ":s" : "");
     if (this.rates?.key === kind) return this.rates.table;
-    const d = this.world.catalog.guests.needs.decayPerMinute;
+    const G = this.world.catalog.guests;
+    const d = summer ? { ...G.needs.decayPerMinute, ...G.summer.decayPerMinute } : G.needs.decayPerMinute;
     const m = this.eco.tickSeconds / 60;
-    const wd = this.state.weather ? this.world.catalog.weather.kinds[this.state.weather.kind].warmthDecay : 1;
+    const W = this.world.catalog.weather;
+    // winter: cold outdoors (warmth); summer: heat, rain and storms wear on comfort (stored as warmth)
+    const wd = !this.state.weather ? 1 : summer ? W.summer.comfortDecay[this.state.weather.kind] ?? 1 : W.kinds[this.state.weather.kind].warmthDecay;
     const table = new Map<string, Float64Array>();
     for (const cls of ["walk", "ski", "ride", "queue", "use", "idle"])
       for (const where of ["mountain", "inside", "village"]) {
         const a = new Float64Array(NEEDS.length);
         NEEDS.forEach((k, i) => {
           const r = d[k];
-          let v = r.all ?? (k === "warmth" ? r[where] : r[cls]) ?? 0;
+          let v = r!.all ?? (k === "warmth" ? r![where] : r![cls]) ?? 0;
           if (k === "warmth" && where !== "inside") v *= wd;
           a[i] = v * m;
         });
@@ -455,7 +516,7 @@ export class Sim {
   private decay(g: Guest, c: Caches): void {
     const a = g.act.k;
     if (a === "sleep") return;
-    const cls = a === "walk" || a === "mwalk" ? "walk" : a === "ski" || a === "slide" ? "ski" : a === "ride" ? "ride" : a === "queue" ? "queue" : a === "use" ? "use" : "idle";
+    const cls = a === "walk" || a === "mwalk" ? "walk" : a === "ski" || a === "slide" || a === "hike" ? "ski" : a === "ride" ? "ride" : a === "queue" ? "queue" : a === "use" ? "use" : "idle";
     let where: string;
     if (g.level === null) where = "mountain";
     else if (a === "use") where = c.byId.get((g.act as { place: string }).place)?.biz.building ? "inside" : "village";
@@ -515,7 +576,7 @@ export class Sim {
       }
       case "mwalk": {
         const len = Math.max(1, Math.hypot(a.to.x - a.from.x, a.to.z - a.from.z));
-        a.t = Math.min(1, a.t + (gd.walkSpeed * eco.tickSeconds) / (len * gd.pace.snow));
+        a.t = Math.min(1, a.t + (gd.walkSpeed * eco.tickSeconds) / (len * (this.season() === "summer" ? gd.summer.grassPace : gd.pace.snow)));
         g.x = a.from.x + (a.to.x - a.from.x) * a.t;
         g.z = a.from.z + (a.to.z - a.from.z) * a.t;
         g.level = null;
@@ -535,6 +596,7 @@ export class Sim {
         if (a.t >= 1) {
           const ls = this.state.lifts[a.lift];
           if (ls) ls.riders--;
+          if (this.season() === "summer" && !this.does(g).includes("bike")) return this.summitSummer(g, c, a.lift, lift.name);
           const tr = chooseTrail(this.openSki(), a.lift, g.skill, () => this.rng.next());
           if (tr) {
             g.act = { k: "ski", trail: tr, d: liftTrailStart(c.ski, a.lift, tr), lane: this.rng.range(-0.8, 0.8) };
@@ -561,15 +623,23 @@ export class Sim {
         if (a.t <= 0) {
           g.runs++;
           g.needs.fun = clamp(g.needs.fun + 6);
+          if (this.season() === "summer") {
+            // sightseers (and anyone downloading) ride once, then head back into the village
+            this.state.today.sightseeing = (this.state.today.sightseeing ?? 0) + (lift.kind === "carpet" ? 0 : 1);
+            return this.toVillage(g, c, g.x, g.z, lift.walkFrom ?? undefined);
+          }
           this.afterRun(g, c, minute, { k: "lift", lift: a.lift }, lift.walkFrom ?? null);
         }
         return;
       }
+      case "hike":
+        return this.hikeStep(g, c, a);
       case "ski": {
         const t = c.ski.trails.get(a.trail);
         if (!t) return this.toVillage(g, c, g.x, g.z);
         const d0 = a.d;
-        a.d = Math.min(t.length, a.d + gd.skiSpeed[g.skill] * eco.tickSeconds * this.rng.range(0.85, 1.15));
+        const speeds = this.season() === "summer" ? gd.summer.bikeSpeed : gd.skiSpeed;
+        a.d = Math.min(t.length, a.d + speeds[g.skill] * eco.tickSeconds * this.rng.range(0.85, 1.15));
         a.lane = Math.max(-1, Math.min(1, a.lane + this.rng.range(-0.25, 0.25)));
         const br = chooseBranch(this.openSki(), a.trail, d0, a.d, g.skill, () => this.rng.next());
         if (br) {
@@ -583,7 +653,8 @@ export class Sim {
         const cur = c.ski.trails.get(a.trail)!;
         if (a.d >= cur.length) {
           g.runs++;
-          if (g.runs === 1) this.think(g, "First run of the day!", 1);
+          if (this.season() === "summer") this.bikeLap(g, a.trail, cur.name);
+          else if (g.runs === 1) this.think(g, "First run of the day!", 1);
           const nxt = afterTrail(this.openSki(), a.trail, g.skill, () => this.rng.next());
           this.afterRun(g, c, minute, nxt, cur.next.village);
         }
@@ -595,11 +666,76 @@ export class Sim {
     }
   }
 
+  // ---------------------------------------------------------------- M9: summer activities
+  /** What a guest came for (summer archetypes' `does`; winter guests ski). */
+  private does(g: Guest): string[] {
+    const a = this.world.catalog.guests.summer.archetypes.find((x) => x.id === g.arch);
+    return a ? a.does : ["ski"];
+  }
+
+  /** At the top of a summer lift (not riding a bike): hike down a trail from here, or enjoy the view and ride back down. */
+  private summitSummer(g: Guest, c: Caches, liftId: string, liftName: string): void {
+    if (this.does(g).includes("hike")) {
+      const items = [...c.hikes.values()].filter((h) => h.fromLifts.includes(liftId) && !this.state.wet?.[h.id]?.closed && hikeWeight(h.rating, g.skill) > 0);
+      if (items.length) {
+        const h = items[Math.min(items.length - 1, Math.floor(this.rng.next() * items.length))];
+        this.think(g, `Hiking down ${h.name} from the top of ${liftName}`, 1);
+        g.act = { k: "hike", trail: h.id, d: 0, dir: 1, out: false };
+        return;
+      }
+    }
+    this.thinkOnce(g, `What a view from the top of ${liftName}!`, "great views", 3, 1);
+    g.needs.fun = clamp(g.needs.fun + 15);
+    g.act = { k: "slide", lift: liftId, t: 1 }; // ride back down
+  }
+
+  private hikeStep(g: Guest, c: Caches, a: Extract<Activity, { k: "hike" }>): void {
+    const h = c.hikes.get(a.trail);
+    if (!h) return this.toVillage(g, c, g.x, g.z);
+    const speed = this.world.catalog.guests.summer.hikeSpeed * (a.dir < 0 ? 0.7 : 1.1) * (0.85 + 0.1 * g.skill);
+    a.d = Math.max(0, Math.min(h.length, a.d + a.dir * speed * this.eco.tickSeconds * this.rng.range(0.9, 1.1)));
+    const p = hikePoint(h, a.d, ((g.id % 7) - 3) / 3);
+    g.x = p.x;
+    g.z = p.z;
+    g.level = null;
+    const atEnd = a.dir < 0 ? a.d <= 0 : a.d >= h.length;
+    if (!atEnd) return;
+    if (a.out) {
+      // the far end: a view, then back the way they came
+      if (a.d <= 0) this.think(g, `Made it to the top of ${h.name}!`, 1, "great views", 4);
+      else this.think(g, `Reached the end of ${h.name}`, 1);
+      g.needs.fun = clamp(g.needs.fun + 12);
+      a.out = false;
+      a.dir = a.dir < 0 ? 1 : -1;
+      return;
+    }
+    g.runs++;
+    this.state.today.hikes = (this.state.today.hikes ?? 0) + 1;
+    if (h.rating === g.skill && this.rng.chance(0.3)) this.think(g, `${h.name} was a great hike`, 1, "great trails", 3);
+    const end = a.d <= 0 ? h.samples[0] : h.samples[h.samples.length - 1];
+    const village = h.trailhead && Math.abs(h.trailhead.d - a.d) < 1 ? h.trailhead.village : undefined;
+    this.toVillage(g, c, end.x, end.z, village);
+  }
+
+  /** End of a bike lap: count it, and the trail's features and mud make an impression. */
+  private bikeLap(g: Guest, trailId: string, name: string): void {
+    const s = this.state;
+    s.today.bikeLaps = (s.today.bikeLaps ?? 0) + 1;
+    const t = this.world.trails.get(trailId);
+    const B = this.world.catalog.trails.bike;
+    const fun = (t?.features ?? []).reduce((v, f) => v + (B.featureFun[f] ?? 0), 0);
+    if (fun) g.needs.fun = clamp(g.needs.fun + fun);
+    const wet = s.wet?.[trailId]?.wet ?? 0;
+    if (wet >= 35 && this.rng.chance(0.4)) this.think(g, `${name} is a mud bath`, -1, "muddy trails", -2);
+    else if (t?.features?.includes("jumps") && this.rng.chance(0.25)) this.think(g, `The jumps on ${name} are awesome!`, 1, "trail features", 3);
+    else if (fun && this.rng.chance(0.15)) this.think(g, `Great flow on ${name}`, 1, "trail features", 2);
+    else if (g.runs === 1) this.think(g, "First lap of the day!", 1);
+  }
+
   /** At the bottom of a run: keep skiing, or head in when tired/hungry/cold or the lifts are closing. */
   private afterRun(g: Guest, c: Caches, minute: number, nxt: ReturnType<typeof afterTrail>, village: { x: number; z: number } | null): void {
-    const eco = this.eco;
     const tired = g.needs.energy < 25 || g.needs.hunger < 25 || g.needs.warmth < 25 || g.needs.bathroom < 20;
-    const closing = minute >= eco.day.liftsClose - 10;
+    const closing = minute >= this.liftHours()[1] - 10;
     const goIn = tired || closing || (g.stay.kind === "day" && minute >= (g.leaveAt ?? 1e9));
     if (nxt.k === "trail" && (!goIn || !village)) {
       g.act = { k: "ski", trail: nxt.trail, d: nxt.d, lane: this.rng.range(-0.8, 0.8) };
@@ -670,6 +806,21 @@ export class Sim {
         }
         return this.queueAt(g, then.lift);
       }
+      case "hike": {
+        const h = c.hikes.get(then.trail);
+        if (!h?.trailhead || this.state.wet?.[h.id]?.closed) {
+          if (h) this.think(g, `${h.name} is closed`, -1, "closed trails", -2);
+          return this.decide(g, c, minute);
+        }
+        if (g.level !== null) {
+          // at the village edge: walk out to the trailhead
+          g.act = { k: "mwalk", from: { x: g.x, z: g.z }, to: { ...h.trailhead.at }, t: 0, then };
+          g.level = null;
+          return;
+        }
+        g.act = { k: "hike", trail: h.id, d: h.trailhead.d, dir: h.trailhead.d > 0 ? -1 : 1, out: true };
+        return;
+      }
       case "room":
         return this.sleep(g, c);
       case "leave":
@@ -692,7 +843,7 @@ export class Sim {
   }
 
   private open(p: Place, minute: number): boolean {
-    return p.staff > 0 && minute >= p.open && minute < p.close;
+    return p.staff > 0 && minute >= p.open && minute < p.close && bizInSeason(p.biz.def, this.season());
   }
 
   private startUse(g: Guest, c: Caches, placeId: string, svc: Service, minute: number): void {
@@ -712,8 +863,19 @@ export class Sim {
     }
     // pay (rooms are paid per night at the end of the day)
     let price = svc === "checkin" || svc === "warm" || svc === "toilet" ? 0 : p.price;
+    let fair = p.fair;
+    let income = USE[svc].income;
+    if (svc === "ticket" && this.season() === "summer") {
+      // summer tickets: the bike park day ticket for riders, a sightseeing ride for everyone else (prices in Operations)
+      const bike = this.does(g).includes("bike");
+      const P = this.world.catalog.weather.summer.prices;
+      const ops = this.state.ops;
+      price = (bike ? ops?.bikePass : ops?.sightseeing) ?? (bike ? P.bikePass[0] : P.sightseeing[0]);
+      fair = Math.round((bike ? P.bikePass[0] : P.sightseeing[0]) * (0.55 + (p.quality / 100) * 0.9));
+      income = bike ? "bike park" : "sightseeing";
+    }
     if (price > 0) {
-      const willing = (p.fair || price) * [0.95, 1.25, 1.8][g.budget];
+      const willing = (fair || price) * [0.95, 1.25, 1.8][g.budget];
       if (price > willing * 1.25) {
         this.think(g, `${p.name} is way too expensive`, -1, "prices", -6);
         g.avoid.push(placeId);
@@ -721,8 +883,8 @@ export class Sim {
         return;
       }
       if (price > willing) this.think(g, `${p.name} is pricey`, -1, "prices", -2);
-      else if (p.fair && price < p.fair * 0.8) this.think(g, `Good value at ${p.name}`, 1, "good value", 2);
-      this.earn(USE[svc].income, price, g);
+      else if (fair && price < fair * 0.8) this.think(g, `Good value at ${p.name}`, 1, "good value", 2);
+      this.earn(income, price, g);
     }
     this.state.using[placeId] = busy + 1;
     const u = USE[svc];
@@ -739,7 +901,8 @@ export class Sim {
     for (const [k, v] of Object.entries(u.extra ?? {})) g.needs[k as NeedId] = clamp(g.needs[k as NeedId] + v);
     if (svc === "warm") g.needs.warmth = clamp(g.needs.warmth + 40);
     if (svc === "ticket") g.ticket = true;
-    if (svc === "rental") g.gear = true;
+    if (svc === "rental" || svc === "bikes") g.gear = true;
+    if (svc === "lake") this.state.today.lakeVisits = (this.state.today.lakeVisits ?? 0) + 1;
     if (svc === "checkin" && g.stay.kind === "lodging") g.stay.checkedIn = true;
     if (p && u.need && svc !== "toilet") {
       if (q >= 0.75 && this.rng.chance(0.4)) this.think(g, `${p.name} was lovely`, 1, "nice places", 3);
@@ -779,24 +942,50 @@ export class Sim {
   }
 
   // ---------------------------------------------------------------- M7: weather, snow, lifts, seasons
-  /** Morning: season start, today's weather, snow and closures, lift care. Returns the arrivals multiplier. */
+  /** Morning: season start, today's weather, snow (winter) or trail wetness (summer) and closures, lift care. Returns
+   *  the arrivals multiplier. */
   private morning(): number {
     const s = this.state;
     const W = this.world.catalog.weather;
     const c = this.caches();
     s.ops ??= defaultOps(W);
+    const so = summerOps(W) as Record<string, unknown>;
+    for (const k of Object.keys(so)) if ((s.ops as unknown as Record<string, unknown>)[k] === undefined) (s.ops as unknown as Record<string, unknown>)[k] = so[k];
     s.season ??= { year: 1, day: 1, length: W.season.length, start: W.season.start };
     s.alerts ??= [];
     s.liftOps ??= {};
     s.reports ??= [];
-    const newSeason = !s.seasonSoFar || s.seasonSoFar.year !== s.season.year;
+    const kind = this.season();
+    const summer = kind === "summer";
+    const prev = s.seasonSoFar ?? null;
+    const newSeason = !prev || prev.year !== s.season.year || (prev.kind ?? "winter") !== kind;
     if (newSeason) {
+      const prevKind = prev ? prev.kind ?? "winter" : null;
       s.snow = {};
-      for (const lo of Object.values(s.liftOps)) (lo.condition = 100), (lo.breakdowns = 0), (lo.downtime = 0);
-      s.passHolders = passBuyers(W, s.rating, s.ops.seasonPass);
-      s.seasonSoFar = emptySeasonReport(s.season.year, s.rating, s.passHolders);
-      this.earn("season passes", s.passHolders * s.ops.seasonPass);
-      this.alert("season", `Season ${s.season.year} opens! ${s.passHolders} season passes sold.`, false);
+      if (summer) s.wet = {};
+      const care = this.eco.summer.offSeasonLiftCare[s.ops.maintenance];
+      for (const lo of Object.values(s.liftOps)) {
+        // a whole year off (summer closed) restores lifts fully, as before M9; a few weeks between seasons only partly
+        lo.condition = prevKind === null || prevKind === kind ? 100 : Math.min(100, lo.condition + care);
+        lo.breakdowns = 0;
+        lo.downtime = 0;
+      }
+      const off = prev ? this.offSeasonCost(prevKind!, kind) : 0;
+      if (summer) {
+        s.passHolders = summerPassBuyers(W, s.rating, s.ops.summerPass ?? W.summer.prices.summerPass[0]);
+        s.seasonSoFar = emptySeasonReport(s.season.year, s.rating, s.passHolders, "summer");
+        this.earn("summer passes", s.passHolders * (s.ops.summerPass ?? 0));
+        this.alert("season", `Summer ${s.season.year} opens! ${s.passHolders} summer passes sold.`, false);
+      } else {
+        s.passHolders = passBuyers(W, s.rating, s.ops.seasonPass);
+        s.seasonSoFar = emptySeasonReport(s.season.year, s.rating, s.passHolders);
+        this.earn("season passes", s.passHolders * s.ops.seasonPass);
+        this.alert("season", `Season ${s.season.year} opens! ${s.passHolders} season passes sold.`, false);
+      }
+      if (off > 0) {
+        this.spend("off-season", off);
+        s.seasonSoFar.offSeasonCost = Math.round(off);
+      }
     }
     // weather: today comes off the forecast, and one more day is drawn onto its end
     const yesterday = newSeason ? null : s.weather ?? null;
@@ -807,41 +996,79 @@ export class Sim {
       s.forecast.push(rollWeather(W, this.rng, last.kind, { ...s.season, day: s.season.day + s.forecast.length + 1 }));
     }
     const today = s.weather;
-    const snow = (s.snow ??= {});
-    const m = morningSnow(this.world, W, snow, today, yesterday, s.ops);
-    for (const a of m.alerts) this.alert(a.kind, a.text, a.bad);
-    // lifts: overnight care, repaired, weather closures
-    const closed = weatherClosures(c.ski, W, today);
+    let closures = 0,
+      guns = 0,
+      controlled = 0;
+    if (summer) {
+      const m = morningWet(this.world, W, (s.wet ??= {}), today);
+      for (const a of m.alerts) this.alert(a.kind, a.text, a.bad);
+      closures = m.closures;
+    } else {
+      const m = morningSnow(this.world, W, (s.snow ??= {}), today, yesterday, s.ops);
+      for (const a of m.alerts) this.alert(a.kind, a.text, a.bad);
+      closures = m.closures;
+      guns = m.snowmakingGuns;
+      controlled = m.controlled;
+    }
+    // lifts: overnight care, repaired, weather closures (summer: lifts that don't run in summer stay closed)
+    const runs = (id: string) => liftRunsIn(this.world.catalog.lift(this.world.lifts.get(id)?.def ?? "double"), "summer");
+    const closed = weatherClosures(c.ski, W, today, kind, runs);
     let shut = 0;
     for (const id of [...this.world.lifts.keys()].sort()) {
       const lo = (s.liftOps[id] ??= newLiftOps(s.season.year));
       if (!newSeason) nightlyLiftCare(W, s.ops, lo);
       lo.broken = null;
       lo.closed = closed.get(id) ?? null;
-      if (lo.closed) shut++;
+      if (lo.closed && lo.closed !== "closed for summer") shut++;
     }
     for (const id of Object.keys(s.liftOps)) if (!this.world.lifts.has(id)) delete s.liftOps[id];
     if (shut) this.alert("weather", `${shut} lift${shut > 1 ? "s" : ""} closed today: ${today.kind === "storm" ? "storm on the upper mountain" : "high wind"}.`, true);
     else if (today.kind === "storm") this.alert("weather", "Storm today: expect fewer guests.", true);
+    else if (today.kind === "thunder") this.alert("weather", `Thunderstorms forecast: chairs and gondolas stop from ${Math.floor(W.summer.lightning.from / 60)}:00.`, true);
+    else if (today.kind === "heat") this.alert("weather", "Heat wave today: the lake will be busy.", false);
     this.condV++;
     // today's operating costs on top of the M6 running costs
-    const lifts = this.world.lifts.size;
+    const running = [...this.world.lifts.values()].filter((l) => liftRunsIn(this.world.catalog.lift(l.def), kind)).length;
     const dc = (s.dayCosts ??= {});
-    dc.maintenance = lifts * W.breakdowns.maintenancePerLiftDay[s.ops.maintenance];
-    dc.snowmaking = m.snowmakingGuns * W.snow.snowmakingCostPerGunNight;
-    dc.patrol = m.controlled * W.avalanche.controlCostPerTrail;
+    dc.maintenance = running * W.breakdowns.maintenancePerLiftDay[s.ops.maintenance];
+    dc.snowmaking = guns * W.snow.snowmakingCostPerGunNight;
+    dc.patrol = controlled * W.avalanche.controlCostPerTrail;
     s.today.weather = today.kind;
+    if (summer) s.today.season = "summer";
     s.today.tempHigh = today.tempHigh;
     s.today.snowfall = today.snowfall;
-    s.today.closures = m.closures;
+    s.today.closures = closures;
     s.today.breakdowns = 0;
-    let mult = W.kinds[today.kind].arrivals;
-    if (today.snowfall >= W.powderDay) mult *= W.powderArrivals;
-    if (c.ski.trails.size) {
-      const openShare = 1 - m.closures / c.ski.trails.size;
+    let mult: number;
+    let trailCount: number;
+    if (summer) {
+      mult = W.summer.arrivals[today.kind] ?? 1;
+      trailCount = [...this.world.trails.values()].filter((t) => trailKind(t) !== "ski").length;
+    } else {
+      mult = W.kinds[today.kind].arrivals;
+      if (today.snowfall >= W.powderDay) mult *= W.powderArrivals;
+      trailCount = c.ski.trails.size - [...this.world.trails.values()].filter((t) => trailKind(t) === "bike").length;
+    }
+    if (trailCount > 0) {
+      const openShare = Math.max(0, 1 - closures / trailCount);
       mult *= 0.6 + 0.4 * openShare; // word gets around when half the mountain is closed
     }
     return mult;
+  }
+
+  /** M9: upkeep for the closed weeks between two seasons (buildings and lifts at a share of a normal day's cost). */
+  private offSeasonCost(from: SeasonKind, to: SeasonKind): number {
+    const W = this.world.catalog.weather;
+    const O = this.eco.summer.offSeason;
+    const dayOf = (mmdd: string) => {
+      const [m, d] = mmdd.split("-").map(Number);
+      return [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334][m - 1] + d;
+    };
+    const cal = (k: SeasonKind) => seasonCalendar(W, k);
+    const end = (dayOf(cal(from).start) + cal(from).length) % 365;
+    const gap = (((dayOf(cal(to).start) - end) % 365) + 365) % 365 || (from === to ? 365 - cal(from).length : 0);
+    const dc = dailyCosts(this.world, to);
+    return gap * (dc.buildings * O.buildings + dc.lifts * O.lifts);
   }
 
   private breakDown(id: string, name: string, lo: NonNullable<SimState["liftOps"]>[string]): void {
@@ -857,6 +1084,36 @@ export class Sim {
     this.condV++;
     this.alert("lift", `${name} broke down (${why}). Back in about ${Math.round(mins / 10) * 10} minutes.`, true);
     void id;
+  }
+
+  /** M9: on thunderstorm days chairs and gondolas stop for the afternoon (data/weather.json summer.lightning), and
+   *  hikers out on the trails turn back. */
+  private lightning(minute: number, c: Caches): void {
+    const s = this.state;
+    const L = this.world.catalog.weather.summer.lightning;
+    const next = minute + this.eco.tickSeconds / 60;
+    const start = minute <= L.from && next > L.from,
+      end = minute <= L.to && next > L.to;
+    if (!start && !end) return;
+    let n = 0;
+    for (const id of [...this.world.lifts.keys()].sort()) {
+      const lo = s.liftOps?.[id];
+      const l = c.ski.lifts.get(id);
+      if (!lo || !l || (l.kind !== "chair" && l.kind !== "gondola")) continue;
+      if (start && !lo.closed) (lo.closed = "lightning"), n++;
+      if (end && lo.closed === "lightning") (lo.closed = null), n++;
+    }
+    if (start) {
+      for (const g of s.guests)
+        if (g.act.k === "hike" && g.act.out) {
+          const h = c.hikes.get(g.act.trail);
+          g.act.out = false;
+          if (h?.trailhead) g.act.dir = h.trailhead.d === 0 ? -1 : 1;
+          this.think(g, "Thunder! Time to head down", -1, "thunderstorms", -2);
+        }
+      this.alert("weather", n ? `Lightning: ${n} lift${n > 1 ? "s" : ""} stopped until ${Math.floor(L.to / 60)}:00.` : "Thunderstorms this afternoon.", true);
+    } else if (n) this.alert("weather", "The storm has passed: lifts are running again.", false);
+    if (n) this.condV++;
   }
 
   /** A comment on the snow at the top of a run. */
@@ -895,6 +1152,15 @@ export class Sim {
       r.snowfall += d.snowfall ?? 0;
       r.breakdowns += d.breakdowns ?? 0;
       r.avalancheClosures += Object.values(s.snow ?? {}).filter((x) => x.closed?.startsWith("avalanche")).length;
+      if (r.kind === "summer") {
+        r.hikes = (r.hikes ?? 0) + (d.hikes ?? 0);
+        r.bikeLaps = (r.bikeLaps ?? 0) + (d.bikeLaps ?? 0);
+        r.sightseeing = (r.sightseeing ?? 0) + (d.sightseeing ?? 0);
+        r.lakeVisits = (r.lakeVisits ?? 0) + (d.lakeVisits ?? 0);
+        if (d.weather === "rain") r.rainDays = (r.rainDays ?? 0) + 1;
+        if (d.weather === "thunder") r.thunderDays = (r.thunderDays ?? 0) + 1;
+        r.mudClosures = (r.mudClosures ?? 0) + Object.values(s.wet ?? {}).filter((x) => x.closed === "too muddy").length;
+      }
       for (const [k, v] of Object.entries(d.complaints)) r.complaints[k] = (r.complaints[k] ?? 0) + v;
       for (const [k, v] of Object.entries(d.praise)) r.praise[k] = (r.praise[k] ?? 0) + v;
     }
@@ -914,15 +1180,22 @@ export class Sim {
       if (s.seasonSoFar) {
         s.seasonSoFar.passHolders = s.passHolders ?? 0;
         (s.reports ??= []).push(s.seasonSoFar);
-        if (s.reports.length > 20) s.reports.shift();
+        if (s.reports.length > 40) s.reports.shift();
         s.showReport = s.season.year;
-        this.alert("season", `Season ${s.season.year} is over: ${Math.round(s.seasonSoFar.net) >= 0 ? "profit" : "loss"} of $${Math.abs(Math.round(s.seasonSoFar.net)).toLocaleString("en-US")}.`, s.seasonSoFar.net < 0);
+        const summer = s.season.kind === "summer";
+        if (summer) s.showReportKind = "summer";
+        else delete s.showReportKind;
+        this.alert("season", `${summer ? "Summer" : "Season"} ${s.season.year} is over: ${Math.round(s.seasonSoFar.net) >= 0 ? "profit" : "loss"} of $${Math.abs(Math.round(s.seasonSoFar.net)).toLocaleString("en-US")}.`, s.seasonSoFar.net < 0);
       }
       // the off-season passes in a blink; lodgers go home
       for (const g of s.guests) if (g.act.k !== "gone") g.act = { k: "gone" };
       s.guests = [];
       s.booked = {};
-      s.season = { ...s.season, year: s.season.year + 1, day: 1 };
+      for (const ls of Object.values(s.lifts)) (ls.queue = []), (ls.riders = 0);
+      const W = this.world.catalog.weather;
+      // a year is winter then (if the resort opens for it) summer; the next winter is the next season number
+      if (s.season.kind !== "summer" && s.ops?.summer !== false) s.season = { kind: "summer", year: s.season.year, day: 1, length: W.summer.season.length, start: W.summer.season.start };
+      else s.season = { year: s.season.year + 1, day: 1, length: W.season.length, start: W.season.start };
       s.forecast = [];
     }
   }
@@ -940,7 +1213,8 @@ export class Sim {
   private decide(g: Guest, c: Caches, minute: number): void {
     const eco = this.eco;
     if (g.level === null) return this.toVillage(g, c, g.x, g.z);
-    const arch = this.world.catalog.guests.archetypes.find((a) => a.id === g.arch)!;
+    const arch = (this.world.catalog.guests.archetypes.find((a) => a.id === g.arch) ?? this.world.catalog.guests.summer.archetypes.find((a) => a.id === g.arch))!;
+    const summer = this.season() === "summer";
     const lodger = g.stay.kind === "lodging";
     // going home / to bed
     if (!lodger && (minute >= (g.leaveAt ?? 1e9) || g.sat < 12)) {
@@ -957,7 +1231,6 @@ export class Sim {
       if (p?.services.includes("checkin") && !g.avoid.includes(p.id)) return this.go(g, `s|${p.id}|checkin`, p.name, { k: "use", place: p.id, service: "checkin" });
       st.checkedIn = true;
     }
-    type Opt = { score: number; run: () => void };
     const opts: Opt[] = [];
     const want = (svc: Service, score: number, label?: string) => {
       const best = this.bestPlace(g, c, svc, minute);
@@ -969,43 +1242,51 @@ export class Sim {
     const urgency = (v: number, at: number) => Math.max(0, (at - v) / at);
     if (urgency(N.bathroom, 45) > 0) want("toilet", 3 * urgency(N.bathroom, 45));
     if (urgency(N.hunger, 50) > 0 && !want("food", 2.4 * urgency(N.hunger, 50) * likes("eat")) && N.hunger < 25) this.think(g, "I'm starving and there's nowhere to eat", -1, "nowhere to eat", -2);
-    if (urgency(N.warmth, 50) > 0 && !want("warm", 2.2 * urgency(N.warmth, 50) * likes("warm")) && N.warmth < 25) this.think(g, "Freezing, and nowhere to warm up", -1, "nowhere to warm up", -2);
+    if (summer) {
+      // comfort: the lake when it's hot, else somewhere indoors or in the shade
+      if (urgency(N.warmth, 50) > 0 && !want("lake", 2.0 * urgency(N.warmth, 50) * (this.state.weather?.kind === "heat" ? 1.4 : 1)) && !want("warm", 1.8 * urgency(N.warmth, 50)) && N.warmth < 25)
+        this.think(g, this.state.weather?.kind === "rain" || this.state.weather?.kind === "thunder" ? "Soaked, and nowhere to shelter" : "Too hot, and nowhere to cool off", -1, "nowhere to cool off", -2);
+    } else if (urgency(N.warmth, 50) > 0 && !want("warm", 2.2 * urgency(N.warmth, 50) * likes("warm")) && N.warmth < 25) this.think(g, "Freezing, and nowhere to warm up", -1, "nowhere to warm up", -2);
     if (urgency(N.energy, 40) > 0) {
       if (!want("spa", 1.6 * urgency(N.energy, 40) * likes("spa"))) want("warm", 1.2 * urgency(N.energy, 40));
     }
     if (urgency(N.shopping, 45) > 0) want("shop", 1.0 * urgency(N.shopping, 45) * likes("shop"));
     if (minute >= 900) want("bar", 0.9 * (urgency(N.fun, 80) + 0.3) * likes("bar"));
-    // skiing
-    const liftsOpen = minute >= eco.day.liftsOpen && minute < eco.day.liftsClose - 20;
     const funU = urgency(N.fun, 100) + 0.35;
     let skiing = false;
-    if (liftsOpen && c.ski.lifts.size) {
-      if (!g.gear) {
-        if (!want("rental", 2.2 * funU)) this.thinkOnce(g, "Nowhere to rent skis!", "no ski rental", -4);
-      } else if (!g.ticket) {
-        if (!want("ticket", 2.4 * funU) && !c.places.some((p) => p.services.includes("ticket") && p.staff > 0)) {
-          // no working ticket office at all: ski for free (you earn nothing from lift tickets)
-          g.ticket = true;
-          this.thinkOnce(g, "Free skiing? There's no ticket office!", "no ticket office", 2, 1);
-        }
-      }
-      if (g.gear && g.ticket) {
-        const lift = chooseLift(this.openSki(), g.skill, null, () => this.rng.next(), g.avoid);
-        if (lift && liftSuits(this.openSki(), lift, g.skill)) {
-          const sk = c.ski.lifts.get(lift)!;
-          const from = sk.walkFrom ?? { x: sk.base.x, z: 0.5 };
-          const nd = nearestWalkable(this.graph(), 0, from.x, from.z, 20);
-          if (nd >= 0) {
-            skiing = true;
-            opts.push({ score: 2.0 * funU, run: () => this.go(g, `n|${nd}`, sk.name, { k: "lift", lift }) });
+    if (summer) skiing = this.decideSummer(g, c, minute, opts, want, funU, likes);
+    else {
+      // skiing
+      const [lOpen, lClose] = this.liftHours();
+      const liftsOpen = minute >= lOpen && minute < lClose - 20;
+      if (liftsOpen && c.ski.lifts.size) {
+        if (!g.gear) {
+          if (!want("rental", 2.2 * funU)) this.thinkOnce(g, "Nowhere to rent skis!", "no ski rental", -4);
+        } else if (!g.ticket) {
+          if (!want("ticket", 2.4 * funU) && !c.places.some((p) => p.services.includes("ticket") && p.staff > 0)) {
+            // no working ticket office at all: ski for free (you earn nothing from lift tickets)
+            g.ticket = true;
+            this.thinkOnce(g, "Free skiing? There's no ticket office!", "no ticket office", 2, 1);
           }
-        } else if (!this.openSki().lifts.size) this.thinkOnce(g, "Every lift is closed today", "lifts closed", -5);
-        else this.thinkOnce(g, "No lift with runs for my level", "no runs for their level", -3);
-      }
-    } else if (!c.ski.lifts.size) this.thinkOnce(g, "A ski resort with no lifts?", "no lifts", -3);
-    // other fun
-    want("play", 1.1 * funU * likes("play"));
-    if (g.skill >= 1 && g.gear) want("park", 1.0 * funU);
+        }
+        if (g.gear && g.ticket) {
+          const lift = chooseLift(this.openSki(), g.skill, null, () => this.rng.next(), g.avoid);
+          if (lift && liftSuits(this.openSki(), lift, g.skill)) {
+            const sk = c.ski.lifts.get(lift)!;
+            const from = sk.walkFrom ?? { x: sk.base.x, z: 0.5 };
+            const nd = nearestWalkable(this.graph(), 0, from.x, from.z, 20);
+            if (nd >= 0) {
+              skiing = true;
+              opts.push({ score: 2.0 * funU, run: () => this.go(g, `n|${nd}`, sk.name, { k: "lift", lift }) });
+            }
+          } else if (!this.openSki().lifts.size) this.thinkOnce(g, "Every lift is closed today", "lifts closed", -5);
+          else this.thinkOnce(g, "No lift with runs for my level", "no runs for their level", -3);
+        }
+      } else if (!c.ski.lifts.size) this.thinkOnce(g, "A ski resort with no lifts?", "no lifts", -3);
+      // other fun
+      want("play", 1.1 * funU * likes("play"));
+      if (g.skill >= 1 && g.gear) want("park", 1.0 * funU);
+    }
     if (!opts.length) {
       // wander or loiter; day visitors with nothing to do go home early
       if (!lodger && !skiing && minute > eco.day.open + 120 && this.rng.chance(0.08)) {
@@ -1019,6 +1300,80 @@ export class Sim {
     let best = opts[0];
     for (const o of opts) if (o.score + this.rng.range(0, 0.15) > best.score) best = o;
     best.run();
+  }
+
+  /** M9 summer choices: the bike park, hiking, sightseeing rides, the lake and other fun. Returns true when a mountain
+   *  activity was on offer (so a guest with nothing else to do doesn't count it as "nothing to do"). */
+  private decideSummer(g: Guest, c: Caches, minute: number, opts: Opt[], want: Want, funU: number, likes: (k: string) => number): boolean {
+    const does = this.does(g);
+    const [lOpen, lClose] = this.liftHours();
+    const liftsOpen = minute >= lOpen && minute < lClose - 20;
+    const rand = () => this.rng.next();
+    let busy = false;
+    const toLift = (lift: string, score: number) => {
+      const sk = c.ski.lifts.get(lift)!;
+      const from = sk.walkFrom ?? { x: sk.base.x, z: 0.5 };
+      const nd = nearestWalkable(this.graph(), 0, from.x, from.z, 20);
+      if (nd < 0) return false;
+      opts.push({ score, run: () => this.go(g, `n|${nd}`, sk.name, { k: "lift", lift }) });
+      return true;
+    };
+    const ticket = () => {
+      if (g.ticket) return true;
+      if (!want("ticket", 2.4 * funU) && !c.places.some((p) => p.services.includes("ticket") && p.staff > 0 && bizInSeason(p.biz.def, "summer"))) {
+        g.ticket = true; // no ticket office: the lifts are free
+        this.thinkOnce(g, "Free lift rides? There's no ticket office!", "no ticket office", 2, 1);
+      }
+      return g.ticket;
+    };
+    if (does.includes("bike") && liftsOpen) {
+      const bg = this.openSki();
+      if (!bg.lifts.size) this.thinkOnce(g, c.ski.lifts.size ? "No lift is carrying bikes today" : "A bike park with no lifts?", "no bike park", -4);
+      else if (!g.gear) {
+        if (!want("bikes", 2.2 * funU)) this.thinkOnce(g, "Nowhere to rent a bike!", "no bike rental", -4);
+      } else if (ticket()) {
+        const lift = chooseLift(bg, g.skill, null, rand, g.avoid);
+        if (lift && liftSuits(bg, lift, g.skill)) busy = toLift(lift, 2.0 * funU) || busy;
+        else this.thinkOnce(g, "No bike trail for my level", "no trails for their level", -3);
+      }
+    }
+    if (does.includes("hike") && g.runs < 2) {
+      // a hike or two a day (they take a while)
+      const h = this.chooseHike(g, c);
+      if (h?.trailhead) {
+        const nd = nearestWalkable(this.graph(), 0, h.trailhead.village.x, h.trailhead.village.z, 20);
+        if (nd >= 0) {
+          opts.push({ score: 2.0 * funU, run: () => this.go(g, `n|${nd}`, h.name, { k: "hike", trail: h.id }) });
+          busy = true;
+        }
+      } else if (!c.hikes.size) this.thinkOnce(g, "No hiking trails here?", "no hiking trails", -3);
+    }
+    if ((does.includes("sightsee") || does.includes("hike")) && liftsOpen && g.runs < 3) {
+      const lifts = this.sightLifts().filter((id) => !g.avoid.includes(id));
+      if (lifts.length && ticket()) {
+        // hikers prefer lifts with a trail down from the top
+        const w = lifts.map((id) => ({ id, w: does.includes("hike") ? ([...c.hikes.values()].some((h) => h.fromLifts.includes(id) && hikeWeight(h.rating, g.skill) > 0) ? 3 : 0.3) : 1 }));
+        let r = rand() * w.reduce((t, x) => t + x.w, 0);
+        const pick = w.find((x) => (r -= x.w) < 0) ?? w[w.length - 1];
+        busy = toLift(pick.id, (does.includes("sightsee") ? 2.0 : 1.4) * funU) || busy;
+      } else if (!lifts.length && does.includes("sightsee")) this.thinkOnce(g, "Every lift is closed today", "lifts closed", -4);
+    }
+    const heat = this.state.weather?.kind === "heat" ? 1.4 : 1;
+    if (does.includes("lake")) want("lake", 1.5 * funU * heat);
+    else want("lake", 0.5 * funU * heat);
+    want("play", (does.includes("play") ? 1.2 : 0.6) * funU * likes("play"));
+    return busy;
+  }
+
+  /** A hiking trail for this guest: open, starts at the village, not harder than their fitness, own level preferred. */
+  private chooseHike(g: Guest, c: Caches): Hike | null {
+    const items = [...c.hikes.values()]
+      .filter((h) => h.trailhead && !this.state.wet?.[h.id]?.closed && !g.avoid.includes(h.id))
+      .map((h) => ({ h, w: hikeWeight(h.rating, g.skill) }))
+      .filter((x) => x.w > 0);
+    if (!items.length) return null;
+    let r = this.rng.next() * items.reduce((t, x) => t + x.w, 0);
+    return (items.find((x) => (r -= x.w) < 0) ?? items[items.length - 1]).h;
   }
 
   private thinkOnce(g: Guest, text: string, tally: string, satDelta: number, mood: -1 | 0 | 1 = -1): void {
