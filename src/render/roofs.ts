@@ -50,6 +50,8 @@ export interface RoofLook {
   sw: Swatch;
   gable: THREE.Color; // colour of gable-end walls
   trim: THREE.Color;
+  /** M9: summer melts the snow off snow-dusted roofs (the shingle underneath shows) */
+  summer?: boolean;
 }
 
 export function buildRoof(mb: MeshBuilder, r: Roof, baseY: number, floorY: number, look: RoofLook): void {
@@ -67,6 +69,7 @@ export function buildRoof(mb: MeshBuilder, r: Roof, baseY: number, floorY: numbe
   const c = col(look.sw.color),
     alt = col(look.sw.alt);
   const under = col("#6d5a49");
+  const altD = alt.clone().multiplyScalar(0.82); // summer shingle rows under a snow roof
   const pitch = r.type === "aframe" ? Math.max(50, r.pitch) : r.pitch;
   const t = Math.tan((pitch * Math.PI) / 180);
   const base = r.type === "aframe" ? floorY : baseY;
@@ -79,6 +82,7 @@ export function buildRoof(mb: MeshBuilder, r: Roof, baseY: number, floorY: numbe
       case "seams":
         return { axis: uAxis, width: 0.5, colors: () => c };
       case "snow":
+        if (look.summer) return { axis: [0, 1, 0], width: 0.28 * Math.max(0.3, Math.sin((pitch * Math.PI) / 180)), colors: (i) => (i % 2 ? alt : altD) };
         return { axis: [0, 1, 0], width: 0.35, colors: (i, f) => (i === 0 || (f < 0.2 && i % 2 === 0) ? alt : c) };
       default:
         void slopeAxis;

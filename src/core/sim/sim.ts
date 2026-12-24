@@ -1290,7 +1290,7 @@ export class Sim {
     if (!opts.length) {
       // wander or loiter; day visitors with nothing to do go home early
       if (!lodger && !skiing && minute > eco.day.open + 120 && this.rng.chance(0.08)) {
-        if (minute >= eco.day.liftsClose - 20) this.think(g, "Good day. Heading home", 0);
+        if (minute >= this.liftHours()[1] - 20 || (this.season() === "summer" && g.runs > 0)) this.think(g, g.runs > 0 && this.season() === "summer" ? "Great day out. Heading home" : "Good day. Heading home", 0);
         else this.think(g, "Nothing to do here", -1, "nothing to do", -4);
         return this.go(g, `n|${c.exit}`, "the car park", { k: "leave" });
       }

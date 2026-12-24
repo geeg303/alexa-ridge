@@ -201,6 +201,8 @@ describe("summer guests", () => {
     expect(sum("sightseeing")).toBeGreaterThan(0);
     const inc = (k: string) => days.reduce((t, d) => t + (d.income[k] ?? 0), 0);
     expect(inc("sightseeing")).toBeGreaterThan(0);
+    expect(days.reduce((t, d) => t + (d.lakeVisits ?? 0), 0)).toBeGreaterThan(0);
+    expect(inc("lake")).toBeGreaterThan(0);
     expect(inc("bike park")).toBeGreaterThan(0);
     expect(days.reduce((t, d) => t + (d.costs["trail crew"] ?? 0), 0)).toBeGreaterThan(0);
     expect(days.every((d) => !d.costs.snowmaking && !d.costs.grooming)).toBe(true);

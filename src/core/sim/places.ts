@@ -89,18 +89,22 @@ function roomTiles(g: NavGraph, world: World, r: Business["rooms"][number]): num
   return [...seen].sort((a, b) => a - b);
 }
 
-/** Tiles just outside an object's footprint (where you stand to use a rink, a stage...). */
+/** Tiles just outside an object's footprint (where you stand to use a rink, a stage...). Out on the water (docks,
+ *  piers): the nearest shore tiles, up to 8 tiles away. */
 function aroundTiles(g: NavGraph, world: World, objs: Business["objects"]): number[] {
   const out = new Set<number>();
   for (const o of objs) {
     const d = world.catalog.object(o.def);
     const [W, D] = footprint(d, o.rot);
-    for (let y = o.y - 1; y <= o.y + D; y++)
-      for (let x = o.x - 1; x <= o.x + W; x++) {
-        if (x >= o.x && x < o.x + W && y >= o.y && y < o.y + D) continue;
-        const nd = nodeOf(g, 0, x, y);
-        if (walkable(g, nd)) out.add(nd);
-      }
+    for (let r = 1; r <= 8; r++) {
+      for (let y = o.y - r; y <= o.y + D - 1 + r; y++)
+        for (let x = o.x - r; x <= o.x + W - 1 + r; x++) {
+          if (x > o.x - r && x < o.x + W - 1 + r && y > o.y - r && y < o.y + D - 1 + r) continue; // ring r only
+          const nd = nodeOf(g, 0, x, y);
+          if (walkable(g, nd)) out.add(nd);
+        }
+      if (out.size) break;
+    }
   }
   return [...out].sort((a, b) => a - b);
 }

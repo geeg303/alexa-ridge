@@ -79,7 +79,7 @@ test("a snowy day, overlays, conditions, operations and the season report", asyn
   await expect(page.getByTestId("season-report")).toHaveCount(0);
   const s = await page.evaluate(() => {
     const st = (window as any).__alexa.game.sim.state;
-    return { year: st.season.year, reports: st.reports.length };
+    return { year: st.season.year, kind: st.season.kind, reports: st.reports.length };
   });
-  expect(s).toEqual({ year: 2, reports: 1 });
+  expect(s).toEqual({ year: 1, kind: "summer", reports: 1 }); // M9: summer follows the first winter
 });

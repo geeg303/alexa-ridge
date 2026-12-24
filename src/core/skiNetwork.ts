@@ -116,7 +116,7 @@ export function skiNetwork(world: World): SkiNetwork {
     if (t.rating && t.rating !== st.auto) {
       const order = world.catalog.trails.ratings.map((r) => r.id);
       if (order.indexOf(t.rating) < order.indexOf(st.auto))
-        issues.push({ severity: "warn", text: `${t.name}: signed ${world.catalog.rating(t.rating).name.toLowerCase()} but skis like ${world.catalog.rating(st.auto).name.toLowerCase()}. Guests trust the sign.`, trailId: t.id });
+        issues.push({ severity: "warn", text: `${t.name}: signed ${world.catalog.rating(t.rating).name.toLowerCase()} but ${t.kind === "bike" ? "rides" : "skis"} like ${world.catalog.rating(st.auto).name.toLowerCase()}. Guests trust the sign.`, trailId: t.id });
     }
   }
   for (const l of lifts) {

@@ -542,3 +542,32 @@ div.card:hover { background: #fff; border-color: var(--gold); }
 
 /* ---- M8: the top bar gained sound + help; on narrower screens the title gives way in lot mode ---- */
 @media (max-width: 1560px) { .topbar.lotmode .brand .name { display: none; } }
+
+/* ---- M9 summer UI ---- */
+.rp-season-chip { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 9px; margin-left: 4px; white-space: nowrap; }
+.rp-season-chip.winter { background: #dbe7f6; color: #24507e; }
+.rp-season-chip.summer { background: #e7f1d2; color: #3e6a1f; }
+.rp-weather .sn.rain { color: #2f6fa6; }
+.rp-only { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; padding: 1px 6px; border-radius: 8px; background: #dbe7f6; color: #24507e; margin-left: 4px; }
+.rp-only.off { background: #eee6d8; color: #8a7c66; }
+.rp-only.now { background: #e7f1d2; color: #3e6a1f; }
+.rp-opcard.rp-summer { border-top-color: #e0a32a; }
+.rp-opcard.rp-summer.off .rp-hours, .rp-opcard.rp-summer.off .rp-prices { opacity: .55; }
+.rp-hours { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+.rp-prices { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 8px; }
+.rp-prices .lb { font-weight: 600; }
+.rp-price input { width: 64px; }
+.rp-season-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.rp-season-tabs small { opacity: .7; margin-left: 3px; }
+.rp-yeartotal { max-width: 280px; margin-top: 8px; }
+.rp-pastfacts .rs-line b { font-variant-numeric: tabular-nums; }
+.rp-board .rp-brow.off { opacity: .55; }
+.rp-board .rp-wet { color: #2f6fa6; }
+.rp-card.summer .rp-banner { background: linear-gradient(90deg, #f2b84b, #e59a2f); }
+.mtnrow .kind, .mtndetail .kind { width: 1.4em; text-align: center; }
+.mtndetail .features .col { display: flex; flex-direction: column; gap: 2px; }
+.card.lift .s.summer { font-size: 10px; opacity: .8; }
+.bizrow .bizseason { font-size: 12px; } .bizrow .bizseason.closed { opacity: .45; }
+.bizseason-note { margin: 4px 0; font-size: 13px; } .bizseason-note.closed b { color: #b3412f; }
+.tut-card.summer { border-top: 4px solid #e0a32a; }
+/* ---- end M9 summer UI ---- */

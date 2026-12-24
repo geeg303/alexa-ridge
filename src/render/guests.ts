@@ -1,16 +1,17 @@
 // Guest rendering: hundreds of little low-poly people drawn from the shared sim state with a handful of InstancedMeshes
-// (one body mesh per pose, heads, helmets, skis). Geometry is built once; every frame `update` only rewrites instance
+// (one body mesh per pose, heads, helmets, skis; in summer bare arms and legs, backpacks and bikes). Geometry is built once; every frame `update` only rewrites instance
 // matrices/colours and sets `count`, so the cost is a few draw calls whatever the crowd size.
 //
 // Conventions: 1 unit = 1 m. Local +Z is the guest's forward, so a heading h faces world direction (sin h, 0, cos h)
 // (see headingOf). Standing/walking/skiing poses have the feet at the origin; sitting/riding poses have the seat
 // (hips) at the origin, so for those the position resolver should return the seat height.
 import * as THREE from "three";
-import type { Guest } from "../core/sim/types";
+import type { Guest, SeasonKind } from "../core/sim/types";
 import type { World } from "../core/world";
 import { MeshBuilder, v3, type V3 } from "./meshBuilder";
 
-export type GuestPose = "stand" | "walk" | "ski" | "sit" | "ride";
+/** "bike" = riding a bike trail (crouched on a bike). */
+export type GuestPose = "stand" | "walk" | "ski" | "sit" | "ride" | "bike";
 export interface GuestPos {
   x: number;
   y: number;
@@ -51,7 +52,15 @@ export function helmetOf(id: number): string {
 
 /** Which body mesh a pose uses. */
 export function bodyKind(p: GuestPose): 0 | 1 | 2 {
-  return p === "ski" ? 1 : p === "sit" || p === "ride" ? 2 : 0;
+  return p === "ski" || p === "bike" ? 1 : p === "sit" || p === "ride" ? 2 : 0;
+}
+
+/** What a guest carries in summer: a backpack (hikers), a bike they push (riders off the trail). */
+export function summerGear(g: Pick<Guest, "arch" | "act" | "gear">, pose: GuestPose): { pack: boolean; bike: boolean; helmet: boolean } {
+  const rider = g.arch === "rider" || g.arch === "expertRider";
+  const pack = (g.arch === "hiker" || g.act.k === "hike") && pose !== "bike";
+  const push = rider && !!g.gear && (g.act.k === "queue" || g.act.k === "mwalk");
+  return { pack, bike: push, helmet: pose === "bike" || push };
 }
 
 // ---- geometry ----------------------------------------------------------------------------------------------------
@@ -82,6 +91,8 @@ function limb(mb: MeshBuilder, a: V3, b: V3, wx: number, wd: number, c: THREE.Co
 
 const JACKET = new THREE.Color(1, 1, 1); // multiplied by the per-instance jacket colour
 const PANTS = new THREE.Color(0.2, 0.2, 0.22); // dark (tinted slightly by the jacket colour)
+const SHORTS = new THREE.Color(0.36, 0.34, 0.31); // summer shorts (tinted by the shirt colour)
+const SKIN_W = JACKET; // skin parts: multiplied by the per-instance skin tone
 const LEG_X = 0.1,
   ARM_X = 0.27;
 
@@ -118,6 +129,106 @@ function sitBody(): THREE.BufferGeometry {
   limb(mb, [0, 0.0, -0.12], [0, 0.64, -0.06], 0.44, 0.25, JACKET, false, true);
   return mb.geometry();
 }
+
+// Summer bodies: t-shirt and shorts (instance colour = shirt), with bare arms and shins in a second mesh (instance
+// colour = skin). Same poses and joints as the winter bodies above.
+type Seg = [V3, V3, number, number];
+const lerp3 = (a: V3, b: V3, t: number): V3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+interface Rig {
+  torso: [V3, V3];
+  legs: Seg[][]; // per side: thigh .. foot segments (the last one is the shin)
+  arms: Seg[];
+}
+const RIGS: Rig[] = [
+  {
+    torso: [
+      [0, 0.82, 0],
+      [0, 1.46, 0],
+    ],
+    legs: [-1, 1].map((s) => [[[s * LEG_X, 0.86, 0] as V3, [s * LEG_X, 0, 0] as V3, 0.15, 0.17]] as Seg[]),
+    arms: [-1, 1].map((s) => [[s * ARM_X, 1.42, 0], [s * (ARM_X + 0.02), 0.86, 0.02], 0.1, 0.11] as Seg),
+  },
+  {
+    torso: [
+      [0, 0.7, -0.14],
+      [0, 1.27, 0.08],
+    ],
+    legs: [-1, 1].map((s) => [[[s * LEG_X, 0.74, -0.12] as V3, [s * LEG_X, 0.02, 0.08] as V3, 0.15, 0.17]] as Seg[]),
+    arms: [-1, 1].map((s) => [[s * ARM_X, 1.22, 0.06], [s * (ARM_X + 0.03), 0.84, 0.42], 0.1, 0.11] as Seg),
+  },
+  {
+    torso: [
+      [0, 0.0, -0.12],
+      [0, 0.64, -0.06],
+    ],
+    legs: [-1, 1].map(
+      (s) =>
+        [
+          [[s * LEG_X, 0.08, -0.08], [s * LEG_X, 0.08, 0.46], 0.15, 0.16],
+          [[s * LEG_X, 0.12, 0.44], [s * LEG_X, -0.42, 0.5], 0.14, 0.15],
+        ] as Seg[],
+    ),
+    arms: [-1, 1].map((s) => [[s * ARM_X, 0.6, -0.04], [s * (ARM_X - 0.03), 0.16, 0.22], 0.1, 0.11] as Seg),
+  },
+];
+
+/** Summer body for a body kind: shirt torso and shorts (thighs). */
+function summerBody(k: 0 | 1 | 2): THREE.BufferGeometry {
+  const r = RIGS[k],
+    mb = new MeshBuilder();
+  for (const leg of r.legs) {
+    if (leg.length === 1) {
+      const [a, b, wx, wd] = leg[0];
+      limb(mb, a, lerp3(a, b, 0.48), wx + 0.01, wd + 0.01, SHORTS); // shorts to just above the knee
+    } else limb(mb, leg[0][0], leg[0][1], leg[0][2] + 0.01, leg[0][3] + 0.01, SHORTS);
+  }
+  limb(mb, r.torso[0], r.torso[1], 0.44, 0.25, JACKET, false, true);
+  return mb.geometry();
+}
+/** Summer bare skin for a body kind: arms and shins. */
+function summerSkin(k: 0 | 1 | 2): THREE.BufferGeometry {
+  const r = RIGS[k],
+    mb = new MeshBuilder();
+  for (const leg of r.legs) {
+    if (leg.length === 1) {
+      const [a, b, wx, wd] = leg[0];
+      limb(mb, lerp3(a, b, 0.48), b, wx * 0.85, wd * 0.85, SKIN_W);
+    } else limb(mb, leg[1][0], leg[1][1], leg[1][2] * 0.85, leg[1][3] * 0.85, SKIN_W);
+  }
+  for (const [a, b, wx, wd] of r.arms) limb(mb, a, b, wx * 0.85, wd * 0.85, SKIN_W);
+  return mb.geometry();
+}
+
+/** A small backpack (on an upright or crouched body's back). 10 triangles. */
+function packGeometry(): THREE.BufferGeometry {
+  const mb = new MeshBuilder();
+  limb(mb, [0, 0.0, 0], [0, 0.42, 0], 0.3, 0.16, new THREE.Color(0.55, 0.42, 0.28), false, true);
+  return mb.geometry();
+}
+/** Where the pack sits for body kinds 0 (upright) and 1 (crouched), and its tilt (radians about x). */
+const PACK_AT: [V3, number][] = [
+  [[0, 0.95, -0.19], 0],
+  [[0, 0.78, -0.24], -0.38],
+];
+
+/** A low-poly bike along +z, wheels on the ground: two flat hexagon wheels, a frame bar, a fork and a handlebar. 44 triangles. */
+function bikeGeometry(): THREE.BufferGeometry {
+  const mb = new MeshBuilder();
+  const tyre = new THREE.Color(0.12, 0.12, 0.13),
+    frame = new THREE.Color(0.85, 0.85, 0.87);
+  const R = 0.33;
+  for (const z of [-0.52, 0.52]) {
+    const pts: V3[] = [];
+    for (let i = 0; i < 6; i++) pts.push([0, R + Math.sin((i / 6) * Math.PI * 2) * R, z + Math.cos((i / 6) * Math.PI * 2) * R]);
+    for (const side of [1, -1]) for (let i = 1; i < 5; i++) mb.triOut(pts[0], pts[i], pts[i + 1], tyre, [side, 0, 0]);
+  }
+  limb(mb, [0, R, -0.52], [0, 0.92, 0.36], 0.09, 0.09, frame); // rear axle up to the head tube
+  limb(mb, [0, R, 0.52], [0, 0.95, 0.36], 0.06, 0.06, frame); // fork
+  mb.box([-0.28, 0.92, 0.34], [0.56, 0, 0], [0, 0.05, 0], [0, 0, 0.05], tyre); // handlebar
+  return mb.geometry();
+}
+/** Riders sit this much higher than skiers on the same body. */
+const BIKE_SEAT = 0.12;
 
 /** Head offset (centre of the head) from the body origin for each body kind. */
 const HEAD_AT: V3[] = [
@@ -163,10 +274,16 @@ function skisGeometry(): THREE.BufferGeometry {
   return mb.geometry();
 }
 
-/** Triangles per guest for each pose (body + head [+ helmet + skis]). */
-export function trianglesPerGuest(p: GuestPose): number {
+/** Triangles per guest for each pose (body + head [+ helmet + skis]); summer: shirt + bare skin [+ helmet + bike / pack]. */
+export function trianglesPerGuest(p: GuestPose, season: SeasonKind = "winter"): number {
   const tris = (g: THREE.BufferGeometry) => g.getAttribute("position").count / 3;
   const k = bodyKind(p);
+  if (season === "summer") {
+    let n = tris(summerBody(k)) + tris(summerSkin(k)) + tris(headGeometry());
+    if (p === "bike") n += tris(helmetGeometry()) + tris(bikeGeometry());
+    else if (k !== 2) n += tris(packGeometry()); // the most a hiker carries
+    return n;
+  }
   const body = [uprightBody, skiBody, sitBody][k]();
   let n = tris(body) + tris(headGeometry());
   if (p === "ski" || p === "ride") n += tris(helmetGeometry()) + tris(skisGeometry());
@@ -181,6 +298,12 @@ export class GuestsView {
   private heads: THREE.InstancedMesh;
   private helmets: THREE.InstancedMesh;
   private skis: THREE.InstancedMesh;
+  /** M9 summer: bare arms and legs per body kind, backpacks, bikes */
+  private skins: THREE.InstancedMesh[];
+  private packs: THREE.InstancedMesh;
+  private bikes: THREE.InstancedMesh;
+  private bodyGeo: Record<SeasonKind, THREE.BufferGeometry[]>;
+  private season: SeasonKind = "winter";
   private marker: THREE.Group;
   private mat: THREE.MeshLambertMaterial;
   /** guest id per instance, for each mesh (filled by update) */
@@ -195,6 +318,7 @@ export class GuestsView {
   constructor(parent: THREE.Object3D, world: Pick<World, "catalog">) {
     this.group.name = "guests";
     for (const a of world.catalog.guests.archetypes) this.jackets.set(a.id, new THREE.Color(a.jacket));
+    for (const a of world.catalog.guests.summer?.archetypes ?? []) this.jackets.set(a.id, new THREE.Color(a.jacket)); // summer shirts
     this.mat = new THREE.MeshLambertMaterial({ vertexColors: true });
     const make = (geo: THREE.BufferGeometry, name: string) => {
       const m = new THREE.InstancedMesh(geo, this.mat, MAX_GUESTS);
@@ -208,7 +332,11 @@ export class GuestsView {
       this.group.add(m);
       return m;
     };
-    this.bodies = [make(uprightBody(), "guest-bodies"), make(skiBody(), "guest-skiers"), make(sitBody(), "guest-sitters")];
+    this.bodyGeo = { winter: [uprightBody(), skiBody(), sitBody()], summer: [summerBody(0), summerBody(1), summerBody(2)] };
+    this.bodies = [make(this.bodyGeo.winter[0], "guest-bodies"), make(this.bodyGeo.winter[1], "guest-skiers"), make(this.bodyGeo.winter[2], "guest-sitters")];
+    this.skins = [0, 1, 2].map((k) => make(summerSkin(k as 0 | 1 | 2), `guest-skin-${k}`));
+    this.packs = make(packGeometry(), "guest-packs");
+    this.bikes = make(bikeGeometry(), "guest-bikes");
     this.heads = make(headGeometry(), "guest-heads");
     this.helmets = make(helmetGeometry(), "guest-helmets");
     this.skis = make(skisGeometry(), "guest-skis");
@@ -235,6 +363,13 @@ export class GuestsView {
     return g;
   }
 
+  /** Summer: shirts, shorts and bare arms, no skis; winter: jackets and ski gear. */
+  setSeason(season: SeasonKind): void {
+    if (season === this.season) return;
+    this.season = season;
+    this.bodies.forEach((b, k) => (b.geometry = this.bodyGeo[season][k]));
+  }
+
   /**
    * Place every visible guest. `posOf` returns null for hidden guests (asleep, gone, inside a building on a hidden
    * level...). For "sit"/"ride" the returned y is the seat height, otherwise the ground under the feet.
@@ -243,7 +378,20 @@ export class GuestsView {
     const cnt = [0, 0, 0];
     let nh = 0,
       nhel = 0,
-      nski = 0;
+      nski = 0,
+      npack = 0,
+      nbike = 0;
+    const nskin = [0, 0, 0];
+    const summer = this.season === "summer";
+    const skinIds = this.skins.map((b) => this.ids.get(b)!);
+    const packIds = this.ids.get(this.packs)!,
+      bikeIds = this.ids.get(this.bikes)!;
+    const skin = new THREE.Color(),
+      qf = new THREE.Quaternion(),
+      qt = new THREE.Quaternion(),
+      xAxis = new THREE.Vector3(1, 0, 0),
+      p2 = new THREE.Vector3(),
+      m2 = new THREE.Matrix4();
     this.chestN = 0;
     const m = new THREE.Matrix4(),
       q = new THREE.Quaternion(),
@@ -273,7 +421,10 @@ export class GuestsView {
         bob = Math.abs(Math.sin(ph)) * 0.05;
         sway = Math.sin(ph) * 0.05;
       } else if (ps === "ski") sway = Math.sin(timeSec * 2.2 + (hsh % 628) / 100) * 0.12;
+      else if (ps === "bike") sway = Math.sin(timeSec * 1.7 + (hsh % 628) / 100) * 0.06;
+      if (ps === "bike") bob = BIKE_SEAT;
       q.setFromAxisAngle(up, at.heading);
+      const qFlat = qf.copy(q);
       if (sway) q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), sway));
       p.set(at.x, at.y + bob, at.z);
       m.compose(p, q, one);
@@ -283,15 +434,47 @@ export class GuestsView {
       bm.setMatrixAt(i, m);
       bm.setColorAt(i, this.jackets.get(g.arch) ?? JACKET);
       bodyIds[k][i] = g.id;
+      skin.set(SKIN[hsh % SKIN.length]);
+      if (summer) {
+        const sm = this.skins[k],
+          si = nskin[k]++;
+        sm.setMatrixAt(si, m);
+        sm.setColorAt(si, skin);
+        skinIds[k][si] = g.id;
+      }
+      const gear = summer ? summerGear(g, ps) : null;
+      if (gear?.pack && k !== 2) {
+        const [pp, tilt] = PACK_AT[k];
+        off.set(pp[0], pp[1], pp[2]).applyQuaternion(q);
+        qt.copy(q).multiply(new THREE.Quaternion().setFromAxisAngle(xAxis, tilt));
+        this.packs.setMatrixAt(npack, m2.compose(p2.set(at.x + off.x, at.y + bob + off.y, at.z + off.z), qt, one));
+        this.packs.setColorAt(npack, JACKET);
+        packIds[npack++] = g.id;
+      }
+      if (ps === "bike" || gear?.bike) {
+        // the bike under a rider, or beside a rider walking it
+        if (ps === "bike") off.set(0, 0, 0);
+        else off.set(0.5, 0, 0.1).applyQuaternion(qFlat);
+        this.bikes.setMatrixAt(nbike, m2.compose(p2.set(at.x + off.x, at.y + off.y, at.z + off.z), qFlat, one));
+        this.bikes.setColorAt(nbike, c.set(SKIS[(hsh >>> 16) % SKIS.length]).lerp(JACKET, 0.15));
+        bikeIds[nbike++] = g.id;
+      }
       // head
       off.set(HEAD_AT[k][0], HEAD_AT[k][1], HEAD_AT[k][2]).applyQuaternion(q);
       p.set(at.x + off.x, at.y + bob + off.y, at.z + off.z);
       m.compose(p, q, one);
       this.heads.setMatrixAt(nh, m);
-      this.heads.setColorAt(nh, c.set(SKIN[hsh % SKIN.length]));
+      this.heads.setColorAt(nh, skin);
       headIds[nh++] = g.id;
-      // skiers and riders (who carry skis) wear helmets and have skis on
-      if (ps === "ski" || ps === "ride") {
+      if (summer) {
+        // summer: helmets for bikers only, no skis on anybody
+        if (gear?.helmet) {
+          this.helmets.setMatrixAt(nhel, m);
+          this.helmets.setColorAt(nhel, c.set(HELMET[(hsh >>> 8) % HELMET.length]));
+          helIds[nhel++] = g.id;
+        }
+      } else if (ps === "ski" || ps === "ride") {
+        // skiers and riders (who carry skis) wear helmets and have skis on
         this.helmets.setMatrixAt(nhel, m);
         this.helmets.setColorAt(nhel, c.set(HELMET[(hsh >>> 8) % HELMET.length]));
         helIds[nhel++] = g.id;
@@ -334,6 +517,9 @@ export class GuestsView {
     finish(this.heads, nh);
     finish(this.helmets, nhel);
     finish(this.skis, nski);
+    this.skins.forEach((b, k) => finish(b, nskin[k]));
+    finish(this.packs, npack);
+    finish(this.bikes, nbike);
     this.marker.visible = markerOn;
   }
 
@@ -342,7 +528,7 @@ export class GuestsView {
    * ray so tiny far-away people are still clickable), or null.
    */
   pick(raycaster: THREE.Raycaster): number | null {
-    const meshes = [...this.bodies, this.heads, this.helmets].filter((mm) => mm.count > 0);
+    const meshes = [...this.bodies, ...this.skins, this.heads, this.helmets].filter((mm) => mm.count > 0);
     for (const mm of meshes) mm.computeBoundingSphere();
     const hit = raycaster.intersectObjects(meshes, false)[0];
     if (hit && hit.instanceId !== undefined) {
@@ -375,10 +561,11 @@ export class GuestsView {
 
   dispose(): void {
     this.group.removeFromParent();
-    for (const mm of [...this.bodies, this.heads, this.helmets, this.skis]) {
+    for (const mm of [...this.bodies, this.heads, this.helmets, this.skis, ...this.skins, this.packs, this.bikes]) {
       mm.geometry.dispose();
       mm.dispose();
     }
+    for (const geo of [...this.bodyGeo.winter, ...this.bodyGeo.summer]) geo.dispose();
     this.mat.dispose();
     this.marker.traverse((o) => {
       const mesh = o as THREE.Mesh;

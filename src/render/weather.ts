@@ -1,6 +1,6 @@
-// Weather + time-of-day look: sky/fog/light by weather kind and hour, and falling snow particles.
+// Weather + time-of-day look: sky/fog/light by weather kind, hour and season, falling snow and rain, and lightning.
 import * as THREE from "three";
-import type { WeatherDay, WeatherKind } from "../core/sim/types";
+import type { SeasonKind, WeatherDay, WeatherKind } from "../core/sim/types";
 
 // ------------------------------------------------------------------ pure helpers
 
@@ -11,9 +11,9 @@ const SKY: Record<WeatherKind, string> = {
   snow: "#c3c8ce",
   storm: "#666e78",
   warm: "#e2d3ae",
-  rain: "#9aa6b2",
-  thunder: "#5c6470",
-  heat: "#d9dfe6",
+  rain: "#95a2ae",
+  thunder: "#59616e",
+  heat: "#cfdbe2",
 };
 const FOG: Record<WeatherKind, string> = {
   clear: "#cfe0f0",
@@ -21,16 +21,19 @@ const FOG: Record<WeatherKind, string> = {
   snow: "#ced3d8",
   storm: "#79818a",
   warm: "#ecdfc2",
-  rain: "#aab4be",
-  thunder: "#6f7781",
-  heat: "#e6e6dc",
+  rain: "#a3aeb8",
+  thunder: "#6a727d",
+  heat: "#eadcb6",
 };
+/** Summer clear days: a deeper, warmer blue than the crisp winter sky. */
+const SUMMER_SKY = "#a3c9ee";
+const SUMMER_FOG = "#cbdfea";
 /** Sun strength relative to a clear midday. */
-const SUN_K: Record<WeatherKind, number> = { clear: 1, cloudy: 0.55, snow: 0.35, storm: 0.14, warm: 1.05, rain: 0.3, thunder: 0.18, heat: 1.1 };
+const SUN_K: Record<WeatherKind, number> = { clear: 1, cloudy: 0.55, snow: 0.35, storm: 0.14, warm: 1.05, rain: 0.27, thunder: 0.2, heat: 1.12 };
 /** Sky (hemisphere) light strength relative to a clear midday. */
-const HEMI_K: Record<WeatherKind, number> = { clear: 1, cloudy: 0.95, snow: 0.9, storm: 0.72, warm: 1, rain: 0.85, thunder: 0.75, heat: 1 };
+const HEMI_K: Record<WeatherKind, number> = { clear: 1, cloudy: 0.95, snow: 0.9, storm: 0.72, warm: 1, rain: 0.84, thunder: 0.74, heat: 1.02 };
 /** Fog thickness relative to clear (fog distances are divided by this). */
-const FOG_K: Record<WeatherKind, number> = { clear: 1, cloudy: 1.25, snow: 2, storm: 3.6, warm: 0.95, rain: 1.8, thunder: 2.4, heat: 1.2 };
+const FOG_K: Record<WeatherKind, number> = { clear: 1, cloudy: 1.25, snow: 2, storm: 3.6, warm: 0.95, rain: 1.9, thunder: 2.5, heat: 2.1 };
 
 const NIGHT_SKY = "#1b2638";
 const NIGHT_FOG = "#243046";
@@ -138,13 +141,14 @@ function tintByHour(day: string, minute: number, night: string, tint: number): s
   return mixHex(c, night, 1 - d);
 }
 
+const tintOf = (kind: WeatherKind): number => (kind === "storm" || kind === "thunder" ? 0.3 : kind === "clear" || kind === "warm" || kind === "heat" ? 1 : 0.6);
 /** Background sky colour for a weather kind at a minute of the day. clear @ 10:00-15:00 = the default sky. */
-export function skyColor(kind: WeatherKind, minute: number): string {
-  return tintByHour(SKY[kind], minute, NIGHT_SKY, kind === "storm" ? 0.3 : kind === "clear" || kind === "warm" ? 1 : 0.6);
+export function skyColor(kind: WeatherKind, minute: number, season: SeasonKind = "winter"): string {
+  return tintByHour(season === "summer" && kind === "clear" ? SUMMER_SKY : SKY[kind], minute, NIGHT_SKY, tintOf(kind));
 }
 /** Fog colour for a weather kind at a minute of the day. clear @ 10:00-15:00 = the default fog. */
-export function fogColor(kind: WeatherKind, minute: number): string {
-  return tintByHour(FOG[kind], minute, NIGHT_FOG, kind === "storm" ? 0.3 : kind === "clear" || kind === "warm" ? 1 : 0.6);
+export function fogColor(kind: WeatherKind, minute: number, season: SeasonKind = "winter"): string {
+  return tintByHour(season === "summer" && kind === "clear" ? SUMMER_FOG : FOG[kind], minute, NIGHT_FOG, tintOf(kind));
 }
 /** Sun strength relative to a clear midday (1 = the default sun). 0 at night. */
 export function sunIntensity(kind: WeatherKind, minute: number): number {
@@ -167,6 +171,30 @@ export function flakeCount(w: WeatherDay | null | undefined): number {
   return 0;
 }
 export const MAX_FLAKES = 3000;
+
+/** Rain streaks to draw: 0 unless it rains; thunderstorms pour harder. Max MAX_DROPS. */
+export function dropCount(w: WeatherDay | null | undefined): number {
+  if (!w) return 0;
+  const mm = Math.max(0, w.rain || 0);
+  if (w.kind === "rain") return Math.round(1400 + Math.min(1, mm / 25) * 600); // 1400..2000
+  if (w.kind === "thunder") return Math.round(1900 + Math.min(1, mm / 40) * 500); // 1900..2400
+  return 0;
+}
+export const MAX_DROPS = 2400;
+
+/** Lightning: seconds between flashes on a thunderstorm (8..20 s, from a fixed sequence so screenshots repeat). */
+export function flashGap(n: number): number {
+  const v = Math.sin((n + 1) * 91.345) * 43758.5453;
+  return 8 + (v - Math.floor(v)) * 12;
+}
+/** Brightness boost of a flash `t` seconds after it starts (a bright double flicker over ~0.45 s, then nothing). */
+export function flashLevel(t: number): number {
+  if (t < 0 || t > 0.45) return 0;
+  if (t < 0.07) return 1;
+  if (t < 0.13) return 0.25;
+  if (t < 0.2) return 0.85;
+  return 0.85 * (1 - (t - 0.2) / 0.25);
+}
 
 // ------------------------------------------------------------------ view
 
@@ -225,6 +253,19 @@ export class WeatherView {
   private seeded = false;
   private lastSize = 0;
   private tmp = new THREE.Color();
+  /** M9 rain: streaks (2 points each) moved by the same wrap-around box as the snow */
+  readonly rain: THREE.LineSegments;
+  private drops = 0;
+  private rpos: Float32Array;
+  private rseeded = false;
+  private rSize = 0;
+  private season: SeasonKind = "winter";
+  /** lightning: time to the next flash, flashes so far, time since the current one started */
+  private flashIn = 4;
+  private flashN = 0;
+  private flashT = -1;
+  /** set by the engine: no rain motion or lightning while the game is paused */
+  paused = false;
 
   constructor(
     private scene: THREE.Scene,
@@ -260,10 +301,25 @@ export class WeatherView {
     this.points.visible = false;
     this.points.renderOrder = 10;
     scene.add(this.points);
+    this.rpos = new Float32Array(MAX_DROPS * 6);
+    const rg = new THREE.BufferGeometry();
+    rg.setAttribute("position", new THREE.BufferAttribute(this.rpos, 3).setUsage(THREE.DynamicDrawUsage));
+    rg.setDrawRange(0, 0);
+    this.rain = new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: "#c3cfdc", transparent: true, opacity: 0.62, depthWrite: false }));
+    this.rain.name = "rainfall";
+    this.rain.frustumCulled = false;
+    this.rain.visible = false;
+    this.rain.renderOrder = 10;
+    scene.add(this.rain);
+  }
+
+  /** Start a lightning flash now (thunderstorms flash on their own; this is for tests and screenshots). */
+  flash(): void {
+    this.flashT = 0;
   }
 
   /** Sets the target look. Call whenever the weather or the clock changes (calling every frame is fine). */
-  setWeather(w: WeatherDay | null, minuteOfDay: number): void {
+  setWeather(w: WeatherDay | null, minuteOfDay: number, season: SeasonKind = "winter"): void {
     this.weather = w;
     const n = flakeCount(w);
     if (n !== this.count) {
@@ -271,9 +327,16 @@ export class WeatherView {
       this.points.geometry.setDrawRange(0, n);
       this.points.visible = n > 0;
     }
+    const r = dropCount(w);
+    if (r !== this.drops) {
+      this.drops = r;
+      this.rain.geometry.setDrawRange(0, r * 2);
+      this.rain.visible = r > 0;
+    }
+    this.season = season;
     const kind: WeatherKind = w?.kind ?? "clear";
     const minute = Math.round(wrapMin(minuteOfDay));
-    const key = kind + ":" + minute;
+    const key = kind + ":" + minute + ":" + season;
     if (key === this.key) return;
     this.key = key;
     this.computeTarget(kind, minute);
@@ -308,6 +371,36 @@ export class WeatherView {
       this.apply();
     }
     if (this.count > 0) this.animateSnow(dt, target, dist);
+    if (this.drops > 0) this.animateRain(this.paused ? 0 : dt, target, dist);
+    this.lightning(dt);
+  }
+
+  /** Thunderstorm flashes: a short brightness spike of the sky light and background every 8-20 s (not when paused). */
+  private lightning(dt: number): void {
+    const storm = this.weather?.kind === "thunder";
+    if (storm && !this.paused) {
+      this.flashIn -= dt;
+      if (this.flashIn <= 0) {
+        this.flashT = 0;
+        this.flashIn = flashGap(this.flashN++);
+      }
+    }
+    if (this.flashT < 0) return;
+    const f = flashLevel(this.flashT);
+    this.flashT += dt; // a flash that started always plays out (even if the game pauses mid-flash)
+    this.apply(); // the eased look, then the flash on top
+    if (f <= 0) {
+      if (this.flashT > 0.45) this.flashT = -1;
+      return;
+    }
+    const s = this.scene;
+    if (s.background instanceof THREE.Color) s.background.lerp(this.tmp.set("#e8ecf6"), f * 0.55);
+    if (this.hemi) {
+      this.hemi.intensity = this.cur.hemi + this.base.hemi * 1.6 * f;
+      this.hemi.color.lerp(this.tmp.set("#eef2ff"), f * 0.6);
+    }
+    if (this.ambient) this.ambient.intensity = this.cur.amb + this.base.amb * 1.6 * f;
+    if (s.fog && this.base.fog) s.fog.color.lerp(this.tmp.set("#c9d0dc"), f * 0.5);
   }
 
   /** Removes the snow and restores the scene's original sky, fog and lights. */
@@ -315,6 +408,9 @@ export class WeatherView {
     this.scene.remove(this.points);
     this.points.geometry.dispose();
     (this.points.material as THREE.Material).dispose();
+    this.scene.remove(this.rain);
+    this.rain.geometry.dispose();
+    (this.rain.material as THREE.Material).dispose();
     const b = this.base;
     if (b.sky && this.scene.background instanceof THREE.Color) this.scene.background.copy(b.sky);
     const fog = this.scene.fog;
@@ -340,15 +436,17 @@ export class WeatherView {
     const b = this.base,
       t = this.tgt;
     // clear at full daylight keeps the engine's exact base colours (default look unchanged)
-    const plain = kind === "clear" && daylight(minute) >= 1 && goldenHour(minute) <= 0 && morningWeight(minute) <= 0 && duskWeight(minute) <= 0;
+    const summer = this.season === "summer";
+    const plain = !summer && kind === "clear" && daylight(minute) >= 1 && goldenHour(minute) <= 0 && morningWeight(minute) <= 0 && duskWeight(minute) <= 0;
     if (plain && b.sky) t.sky.copy(b.sky);
-    else t.sky.set(skyColor(kind, minute));
+    else t.sky.set(skyColor(kind, minute, this.season));
     if (plain && b.fog) t.fog.copy(b.fog);
-    else t.fog.set(fogColor(kind, minute));
+    else t.fog.set(fogColor(kind, minute, this.season));
     t.fogK = fogDensity(kind);
     t.sun = b.sun * sunIntensity(kind, minute);
-    const gold = goldenHour(minute) * (kind === "storm" ? 0.2 : kind === "snow" || kind === "cloudy" ? 0.5 : 1);
+    const gold = goldenHour(minute) * (kind === "storm" || kind === "thunder" ? 0.2 : kind === "snow" || kind === "cloudy" || kind === "rain" ? 0.5 : 1);
     t.sunColor.copy(b.sunColor);
+    if (summer && (kind === "clear" || kind === "heat")) t.sunColor.lerp(this.tmp.set(kind === "heat" ? "#ffd9a0" : "#fff0d2"), 0.35);
     if (gold > 0) t.sunColor.lerp(this.tmp.set(SUN_GOLD), gold * 0.7);
     const mw = morningWeight(minute);
     if (mw > 0) t.sunColor.lerp(this.tmp.set(SUN_MORNING), mw * 0.5);
@@ -363,8 +461,14 @@ export class WeatherView {
       t.hemiGround.lerp(this.tmp.set(HEMI_NIGHT), night * 0.45);
     }
     if (gold > 0) t.hemiGround.lerp(this.tmp.set(GOLD_SKY), gold * 0.25);
-    if (kind === "storm" || kind === "snow" || kind === "cloudy") {
-      const grey = kind === "storm" ? 0.5 : kind === "snow" ? 0.3 : 0.2; // flatter light: hemisphere colours greyer
+    if (summer && kind !== "rain" && kind !== "thunder") t.hemiGround.lerp(this.tmp.set("#c9d4a6"), 0.35); // green bounce light off the grass
+    if (kind === "heat") {
+      // warm haze: a golden sky light and a hotter sun
+      t.hemiSky.lerp(this.tmp.set("#f4dfb4"), 0.45);
+      t.hemiGround.lerp(this.tmp.set("#e8cf9a"), 0.3);
+    }
+    if (kind === "storm" || kind === "snow" || kind === "cloudy" || kind === "rain" || kind === "thunder") {
+      const grey = kind === "storm" || kind === "thunder" ? 0.5 : kind === "snow" || kind === "rain" ? 0.3 : 0.2; // flatter light: hemisphere colours greyer
       t.hemiSky.lerp(this.tmp.set("#c8ccd2"), grey);
       t.hemiGround.lerp(this.tmp.set("#c8ccd2"), grey);
     }
@@ -476,5 +580,57 @@ export class WeatherView {
     attr.needsUpdate = true;
     const mat = this.points.material as THREE.PointsMaterial;
     mat.size = Math.min(3, Math.max(0.3, dist * 0.0045)) * (storm ? 1.15 : 1);
+  }
+
+  private animateRain(dt: number, target: THREE.Vector3, dist: number): void {
+    const storm = this.weather?.kind === "thunder";
+    const size = Math.min(500, Math.max(70, dist * 1.1));
+    const half = size / 2;
+    const height = size * 0.5;
+    const floor = target.y - 5;
+    const top = floor + height;
+    const p = this.rpos,
+      n = this.drops;
+    const rand = Math.random;
+    if (!this.rseeded || Math.abs(size - this.rSize) > this.rSize * 0.6) {
+      for (let i = 0; i < MAX_DROPS; i++) {
+        p[i * 6] = target.x + (rand() - 0.5) * size;
+        p[i * 6 + 1] = floor + rand() * height;
+        p[i * 6 + 2] = target.z + (rand() - 0.5) * size;
+      }
+      this.rseeded = true;
+      this.rSize = size;
+    }
+    const wind = (this.weather?.wind ?? 10) * (storm ? 0.25 : 0.15);
+    const wx = wind * 0.8,
+      wz = wind * 0.45;
+    const fall = (storm ? 34 : 26) * Math.max(1, size / 260) ** 0.5;
+    const len = Math.min(6, Math.max(1.2, dist * 0.012)) * (storm ? 1.25 : 1); // streak length grows with the view
+    const lx = (wx / fall) * len,
+      lz = (wz / fall) * len;
+    for (let i = 0; i < n; i++) {
+      const j = i * 6;
+      let x = p[j] + wx * dt,
+        y = p[j + 1] - fall * dt * (0.85 + ((i * 0.618) % 1) * 0.3),
+        z = p[j + 2] + wz * dt;
+      const dx = x - target.x,
+        dz = z - target.z;
+      if (dx > half) x -= size;
+      else if (dx < -half) x += size;
+      if (dz > half) z -= size;
+      else if (dz < -half) z += size;
+      if (y < floor || y > top + 1) {
+        y = top - rand() * height * 0.15;
+        x = target.x + (rand() - 0.5) * size;
+        z = target.z + (rand() - 0.5) * size;
+      }
+      p[j] = x;
+      p[j + 1] = y;
+      p[j + 2] = z;
+      p[j + 3] = x - lx;
+      p[j + 4] = y + len;
+      p[j + 5] = z - lz;
+    }
+    (this.rain.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
   }
 }

@@ -5,23 +5,78 @@ import type { LiftDef } from "../core/catalog";
 import { cableHeightAt, liftStats, liftSupports, lineGround, type Lift } from "../core/lifts";
 import { CELL, MX0, MZ0, slopeOf } from "../core/mountain";
 import { fbm, mulberry32 } from "../core/rng";
-import { clearedAt, samplePolyline, trailStats, type P2, type Trail } from "../core/trails";
+import { clearedAt, distToPolyline, samplePolyline, trailKind, trailStats, type P2, type Trail, type TrailKind } from "../core/trails";
+import { seasonOf, type SeasonKind } from "../core/season";
 import type { World } from "../core/world";
 import { col, MeshBuilder, type V3 } from "./meshBuilder";
 import { lowPineGeometry, tiledInstances } from "./scenery";
+
+/** What the colour of a mountain grid point depends on. */
+export interface MountainSpot {
+  slope: number; // degrees
+  tree: number; // forest density 0..1
+  rel: number; // metres above the mountain base
+  relMax: number; // the summit, metres above the base
+  north: number; // -1 (faces the village, +z) .. 1 (faces away, -z)
+  noise: number; // 0..1 smooth noise for variation
+}
+
+const MC = {
+  snow: col("#f6f8fc"),
+  snowB: col("#e3ebf5"),
+  rock: col("#8a8682"),
+  rockD: col("#6d6965"),
+  under: col("#dfe7e2"), // snow under the trees, a touch green-grey
+  meadow: col("#7fa65a"),
+  meadowB: col("#93b366"),
+  alpine: col("#8f9a6c"),
+  scree: col("#9b978b"),
+  floor: col("#4b6739"), // forest floor
+  field: col("#eef2f6"), // summer snowfield
+};
+
+/** How much of a spot is one of the snowfields left in summer (0..1): very high, steep, turned away from the sun
+ *  (north, or at least not facing the village to the south), in patches. */
+export function summerSnowfield(p: MountainSpot): number {
+  const high = (p.rel - p.relMax * 0.8) / (p.relMax * 0.08);
+  const steep = (p.slope - 28) / 8;
+  const shade = (p.north + 0.45) / 0.25;
+  const patch = (p.noise - 0.42) / 0.12;
+  return Math.max(0, Math.min(1, high, steep, shade, patch));
+}
+
+/** Colour of a mountain grid point in a season (winter: snow, rock on steep faces; summer: meadow, forest floor, rock,
+ *  alpine grass up high and a few snowfields on the highest north faces). */
+export function mountainColor(out: THREE.Color, season: SeasonKind, p: MountainSpot): THREE.Color {
+  if (season === "summer") {
+    out.copy(MC.meadow).lerp(MC.meadowB, p.noise);
+    const up = Math.max(0, Math.min(1, (p.rel - 170) / 110));
+    if (up > 0) out.lerp(MC.alpine, up);
+    const top = Math.max(0, Math.min(1, (p.rel - p.relMax * 0.8) / (p.relMax * 0.15)));
+    if (top > 0) out.lerp(MC.scree, top * 0.7);
+    out.lerp(MC.floor, Math.min(1, p.tree * 0.85));
+    if (p.slope > 30) out.lerp(p.slope > 44 ? MC.rockD : MC.rock, Math.min(0.9, (p.slope - 30) / 12));
+    const f = summerSnowfield(p);
+    if (f > 0) out.lerp(MC.field, f);
+    return out;
+  }
+  out.copy(MC.snow).lerp(MC.snowB, p.noise);
+  out.lerp(MC.under, Math.min(1, p.tree * 0.6));
+  if (p.slope > 34) out.lerp(p.slope > 46 ? MC.rockD : MC.rock, Math.min(0.75, (p.slope - 34) / 16)); // snow-dusted rock on steep faces
+  return out;
+}
 
 export function buildMountainMesh(world: World): THREE.Group {
   const m = world.mountain;
   const n = m.w + 1;
   const pos = new Float32Array(n * (m.h + 1) * 3);
-  const clr = new Float32Array(n * (m.h + 1) * 3);
-  const snow = col("#f6f8fc"),
-    snowB = col("#e3ebf5"),
-    rock = col("#8a8682"),
-    rockD = col("#6d6965"),
-    under = col("#dfe7e2"); // snow under the trees, a touch green-grey
+  const clr = { winter: new Float32Array(n * (m.h + 1) * 3), summer: new Float32Array(n * (m.h + 1) * 3) };
   const c = new THREE.Color();
   const h = (x: number, z: number) => m.heightAt(x, z);
+  let top = -Infinity;
+  for (const v of m.heights) top = Math.max(top, v);
+  const relMax = Math.max(1, top - m.baseHeight);
+  const spot: MountainSpot = { slope: 0, tree: 0, rel: 0, relMax, north: 0, noise: 0 };
   for (let j = 0; j <= m.h; j++)
     for (let i = 0; i <= m.w; i++) {
       const k = j * n + i;
@@ -30,14 +85,21 @@ export function buildMountainMesh(world: World): THREE.Group {
       pos[k * 3] = x;
       pos[k * 3 + 1] = m.heights[k];
       pos[k * 3 + 2] = z;
-      const s = slopeOf(h, x, z);
-      c.copy(snow).lerp(snowB, fbm(x / 40, z / 40, world.seed + 3, 2));
-      c.lerp(under, Math.min(1, m.treeAt(Math.min(x, MX0 + m.w * CELL - 1), Math.min(z, -1)) * 0.6));
-      if (s > 34) c.lerp(s > 46 ? rockD : rock, Math.min(0.75, (s - 34) / 16)); // snow-dusted rock on steep faces
-      clr[k * 3] = c.r;
-      clr[k * 3 + 1] = c.g;
-      clr[k * 3 + 2] = c.b;
+      const gx = h(x + 2, z) - h(x - 2, z),
+        gz = h(x, z + 2) - h(x, z - 2);
+      spot.slope = slopeOf(h, x, z);
+      spot.tree = m.treeAt(Math.min(x, MX0 + m.w * CELL - 1), Math.min(z, -1));
+      spot.rel = m.heights[k] - m.baseHeight;
+      spot.north = gz / (Math.hypot(gx, gz) || 1);
+      spot.noise = fbm(x / 40, z / 40, world.seed + 3, 2);
+      for (const season of ["winter", "summer"] as const) {
+        mountainColor(c, season, spot);
+        clr[season][k * 3] = c.r;
+        clr[season][k * 3 + 1] = c.g;
+        clr[season][k * 3 + 2] = c.b;
+      }
     }
+  const season = seasonOf(world.sim);
   // 32 x 32-cell chunks so the renderer can skip the parts that are off screen
   const group = new THREE.Group();
   group.name = "mountain";
@@ -48,15 +110,17 @@ export function buildMountainMesh(world: World): THREE.Group {
       const i1 = Math.min(m.w, i0 + CH),
         j1 = Math.min(m.h, j0 + CH);
       const cw = i1 - i0 + 1;
-      const P = new Float32Array(cw * (j1 - j0 + 1) * 3),
-        C = new Float32Array(cw * (j1 - j0 + 1) * 3);
+      const P = new Float32Array(cw * (j1 - j0 + 1) * 3);
+      const CW = new Float32Array(cw * (j1 - j0 + 1) * 3),
+        CS = new Float32Array(cw * (j1 - j0 + 1) * 3);
       for (let j = j0; j <= j1; j++)
         for (let i = i0; i <= i1; i++) {
           const src = (j * n + i) * 3,
             dst = ((j - j0) * cw + (i - i0)) * 3;
           for (let k = 0; k < 3; k++) {
             P[dst + k] = pos[src + k];
-            C[dst + k] = clr[src + k];
+            CW[dst + k] = clr.winter[src + k];
+            CS[dst + k] = clr.summer[src + k];
           }
         }
       const idx: number[] = [];
@@ -70,16 +134,32 @@ export function buildMountainMesh(world: World): THREE.Group {
         }
       const g = new THREE.BufferGeometry();
       g.setAttribute("position", new THREE.BufferAttribute(P, 3));
-      g.setAttribute("color", new THREE.BufferAttribute(C, 3));
+      g.setAttribute("color", new THREE.BufferAttribute((season === "summer" ? CS : CW).slice(), 3));
       g.setIndex(idx);
       g.computeVertexNormals();
       g.computeBoundingBox();
       g.computeBoundingSphere();
       const mesh = new THREE.Mesh(g, mat);
       mesh.receiveShadow = true;
+      mesh.userData.colors = { winter: CW, summer: CS };
       group.add(mesh);
     }
+  group.userData.season = season;
   return group;
+}
+
+/** Recolour the mountain for a season: one colour-buffer copy per chunk, no geometry change. */
+export function setMountainSeason(group: THREE.Group, season: SeasonKind): void {
+  if (group.userData.season === season) return;
+  for (const o of group.children) {
+    const mesh = o as THREE.Mesh;
+    const cs = mesh.userData.colors as Record<SeasonKind, Float32Array> | undefined;
+    if (!cs) continue;
+    const attr = mesh.geometry.getAttribute("color") as THREE.BufferAttribute;
+    (attr.array as Float32Array).set(cs[season]);
+    attr.needsUpdate = true;
+  }
+  group.userData.season = season;
 }
 
 /** Pines on the mountain where the density map says so, skipping cleared trails and lift lines. */
@@ -96,6 +176,9 @@ export function buildMountainForest(world: World): THREE.Group {
     ...[...world.trails.values()].filter((t) => !t.glade).map((t) => box(t.points, t.width / 2 + 2)),
     ...[...world.lifts.values()].map((l) => box([l.base, l.top], 10)),
   ];
+  // M9: hiking and bike trails keep their trees (glades), but nothing stands on the footpath itself
+  const paths = [...world.trails.values()].filter((t) => trailKind(t) !== "ski").map((t) => ({ t, b: box(t.points, t.width / 2 + 1.2) }));
+  const onPath = (pt: P2) => paths.some(({ t, b }) => pt.x >= b.x0 && pt.x <= b.x1 && pt.z >= b.z0 && pt.z <= b.z1 && distToPolyline(pt, t.points) <= t.width / 2 + 1.2);
   const step = 5;
   for (let z = MZ0 + 2; z < -2; z += step)
     for (let x = MX0 + 2; x < MX0 + m.w * CELL - 2; x += step) {
@@ -105,6 +188,7 @@ export function buildMountainForest(world: World): THREE.Group {
       if (rnd() > d * 0.6) continue;
       const pt = { x: fx, z: fz };
       if (boxes.some((b) => fx >= b.x0 && fx <= b.x1 && fz >= b.z0 && fz <= b.z1) && clearedAt(world, pt)) continue;
+      if (paths.length && onPath(pt)) continue;
       const k = 0.8 + rnd() * 0.9;
       p.set(fx, m.heightAt(fx, fz) - 0.2, fz);
       q.setFromAxisAngle(up, rnd() * Math.PI * 2);
@@ -112,7 +196,7 @@ export function buildMountainForest(world: World): THREE.Group {
       mats.push(new THREE.Matrix4().compose(p.clone(), q.clone(), s.clone()));
     }
   // thousands of distant trees: no shadows (they would double the cost), tiled so off-screen ones are skipped
-  return tiledInstances(lowPineGeometry(), mats, 96, "mountain-forest", false);
+  return tiledInstances(lowPineGeometry(seasonOf(world.sim)), mats, 96, "mountain-forest", false);
 }
 
 function box(pts: P2[], pad: number) {
@@ -127,18 +211,69 @@ function box(pts: P2[], pad: number) {
 // ------------------------------------------------------------------ trails
 
 const LIFT = 0.35; // trail ribbon above the terrain
+const SUMMER_UP = 0.3; // hiking and bike trails sit a little higher, so they draw over a ski run they share ground with
 
-/** One trail as a ribbon draped over the terrain: groomed corduroy in the middle, rating colour along the edges. */
-export function buildTrail(mb: MeshBuilder, world: World, t: Pick<Trail, "points" | "width" | "groom" | "snow" | "glade" | "rating">, opts: { ghost?: string } = {}): void {
+/** How a trail is drawn: ribbon colours, edge, what stands beside it. */
+export interface TrailStyle {
+  body: string;
+  /** second lane colour (corduroy in winter, mown stripes in summer), or null for a plain ribbon */
+  lanes: string | null;
+  edge: string;
+  /** edge strip width as a share of the trail width (capped) */
+  edgeShare: number;
+  /** extra height over the terrain on top of the normal ribbon height */
+  up: number;
+  /** what lines the trail: hiking marker posts, rating-coloured bike posts, or nothing */
+  posts: "none" | "marker" | "rating";
+  sign: boolean;
+  guns: boolean;
+  /** draw bike features (berms, jumps, rocks) */
+  features: boolean;
+}
+
+/** Edge colour of a ski run for its rating id (green / blue / black / double). */
+export function ratingEdge(id: string): string {
+  return id === "green" ? "#4bb36a" : id === "blue" ? "#3b82d6" : "#3a3a40";
+}
+
+/** The look of a trail of a kind in a season. Ski runs in summer are mown grass; hiking and bike trails in winter are
+ *  closed and show only as narrow snowy lines. */
+export function trailStyle(kind: TrailKind, season: SeasonKind, rating: string, t: { glade?: boolean; groom?: boolean } = {}): TrailStyle {
+  const base = { edgeShare: 0.12, up: 0, posts: "none" as const, sign: true, guns: false, features: false };
+  if (kind === "ski") {
+    if (season === "summer") return { ...base, body: "#7eac52", lanes: "#8fbb60", edge: "#6d9a48", guns: true };
+    return { ...base, body: t.glade ? "#e6ede8" : "#f2f5f9", lanes: t.groom ? "#e2e8f0" : null, edge: ratingEdge(rating), guns: true };
+  }
+  if (season === "winter") return { ...base, body: "#e4ebf3", lanes: null, edge: "#cad4e0", edgeShare: 0.25, up: SUMMER_UP, sign: false };
+  if (kind === "hike") return { ...base, body: "#a88a60", lanes: null, edge: "#94784f", edgeShare: 0.18, up: SUMMER_UP, posts: "marker" };
+  return { ...base, body: "#86633f", lanes: null, edge: "#6a4c31", edgeShare: 0.14, up: SUMMER_UP, posts: "rating", features: true }; // the rating shows on the posts
+}
+
+/** Height of a trail's walking surface above the terrain (where hikers' feet and bike wheels go). */
+export function trailTop(kind: TrailKind, season: SeasonKind): number {
+  return LIFT + trailStyle(kind, season, "green").up + 0.2;
+}
+
+type TrailDraw = Pick<Trail, "points" | "width" | "groom" | "snow" | "glade" | "rating"> & Partial<Pick<Trail, "kind" | "features">>;
+
+/** One trail as a ribbon draped over the terrain. Ski runs: groomed corduroy with rating-coloured edges (winter) or mown
+ *  grass (summer); hiking trails: dirt footpaths with marker posts; bike trails: brown singletrack with rating posts and
+ *  their features. Ghost previews are one flat colour. */
+export function buildTrail(mb: MeshBuilder, world: World, t: TrailDraw, opts: { ghost?: string; season?: SeasonKind } = {}): void {
   const st = trailStats(world, { ...t });
   const rating = world.catalog.rating(st.rating);
-  const h = (x: number, z: number) => world.heightAt(x, z) + LIFT;
-  const S = samplePolyline(t.points, 3);
+  const kind = trailKind(t);
+  const season = opts.season ?? seasonOf(world.sim);
+  const style = trailStyle(kind, season, rating.id, t);
+  const lift = LIFT + style.up;
+  const h = (x: number, z: number) => world.heightAt(x, z) + lift;
+  const S = samplePolyline(t.points, kind === "ski" ? 3 : 2);
   const half = t.width / 2;
-  const base = col(opts.ghost ?? (t.glade ? "#e6ede8" : "#f2f5f9"));
-  const cord = col(opts.ghost ?? "#e2e8f0");
-  const edge = col(opts.ghost ?? (rating.id === "green" ? "#4bb36a" : rating.id === "blue" ? "#3b82d6" : "#3a3a40"));
-  const ew = Math.min(1.4, t.width * 0.12);
+  const g = opts.ghost;
+  const base = col(g ?? style.body);
+  const alt = col(g ?? style.lanes ?? style.body);
+  const edge = col(g ?? style.edge);
+  const ew = Math.min(1.4, t.width * style.edgeShare);
   // a smooth perpendicular at every sample (from its neighbours), so the ribbon never twists at a bend
   const N = S.map((_, i) => {
     const p = S[Math.max(0, i - 1)],
@@ -160,16 +295,34 @@ export function buildTrail(mb: MeshBuilder, world: World, t: Pick<Trail, "points
     };
     strip(-half, -half + ew, edge, 0);
     strip(half - ew, half, edge, 0);
-    if (t.groom && !opts.ghost) {
-      // corduroy: alternating lanes along the trail
+    if (style.lanes && !g) {
+      // corduroy / mown stripes: alternating lanes along the trail
       const lanes = Math.max(2, Math.round((t.width - 2 * ew) / 2));
       const w = (t.width - 2 * ew) / lanes;
-      for (let k = 0; k < lanes; k++) strip(-half + ew + k * w, -half + ew + (k + 1) * w, k % 2 ? cord : base, 0.2);
+      for (let k = 0; k < lanes; k++) strip(-half + ew + k * w, -half + ew + (k + 1) * w, k % 2 ? alt : base, 0.2);
     } else strip(-half + ew, half - ew, base, 0.2);
   }
-  if (opts.ghost) return;
-  // trail sign at the top: post + board with the rating symbol
-  const top = S[0];
+  if (g) return;
+  if (style.sign) trailSign(mb, world, S[0], half, rating);
+  if (style.posts !== "none") trailPosts(mb, world, t, half, style.posts, col(rating.color));
+  if (style.features && t.features?.length) bikeFeatures(mb, world, S, N, half, lift, t.features);
+  // snow guns along one edge
+  if (t.snow && style.guns) {
+    const sp = world.catalog.trails.costs.snowGunSpacing;
+    for (const gp of samplePolyline(t.points, sp).slice(1)) {
+      const gx = gp.x - gp.dz * (half + 0.8),
+        gz = gp.z + gp.dx * (half + 0.8);
+      const y = world.heightAt(gx, gz);
+      mb.aabb([gx - 0.07, y, gz - 0.07], [gx + 0.07, y + 3.2, gz + 0.07], col("#9aa1a8"));
+      mb.box([gx - 0.25, y + 3.0, gz - 0.25], [0.5, 0, 0], [0, 0.5, 0], [0, 0, 0.8], col("#e8c22e"));
+    }
+  }
+}
+
+type Sample = ReturnType<typeof samplePolyline>[number];
+
+/** Trail sign at the top: post + board with the rating symbol. */
+function trailSign(mb: MeshBuilder, world: World, top: Sample, half: number, rating: ReturnType<World["catalog"]["rating"]>): void {
   const side = { x: -top.dz * (half + 1.5), z: top.dx * (half + 1.5) };
   const sx = top.x + side.x,
     sz = top.z + side.z;
@@ -193,15 +346,104 @@ export function buildTrail(mb: MeshBuilder, world: World, t: Pick<Trail, "points
   };
   if (rating.sign === "double-diamond") (symbol(-0.3, "diamond"), symbol(0.3, "diamond"));
   else symbol(0, rating.sign);
-  // snow guns along one edge
-  if (t.snow) {
-    const sp = world.catalog.trails.costs.snowGunSpacing;
-    for (const g of samplePolyline(t.points, sp).slice(1)) {
-      const gx = g.x - g.dz * (half + 0.8),
-        gz = g.z + g.dx * (half + 0.8);
-      const y = world.heightAt(gx, gz);
-      mb.aabb([gx - 0.07, y, gz - 0.07], [gx + 0.07, y + 3.2, gz + 0.07], col("#9aa1a8"));
-      mb.box([gx - 0.25, y + 3.0, gz - 0.25], [0.5, 0, 0], [0, 0.5, 0], [0, 0, 0.8], col("#e8c22e"));
+}
+
+/** Hiking: small wooden marker posts with a coloured cap, alternating sides. Bike: rating-coloured posts in pairs. */
+function trailPosts(mb: MeshBuilder, world: World, t: TrailDraw, half: number, kind: "marker" | "rating", rc: THREE.Color): void {
+  const wood = col("#6b4a2b");
+  const every = kind === "marker" ? 36 : 30;
+  samplePolyline(t.points, every)
+    .slice(1, -1)
+    .forEach((p, i) => {
+      const sides = kind === "rating" ? [-1, 1] : [i % 2 ? -1 : 1];
+      for (const s of sides) {
+        const x = p.x - p.dz * (half + 0.5) * s,
+          z = p.z + p.dx * (half + 0.5) * s;
+        const y = world.heightAt(x, z);
+        if (kind === "marker") {
+          mb.aabb([x - 0.07, y, z - 0.07], [x + 0.07, y + 1.0, z + 0.07], wood);
+          mb.aabb([x - 0.09, y + 0.82, z - 0.09], [x + 0.09, y + 1.04, z + 0.09], rc);
+        } else mb.aabb([x - 0.08, y, z - 0.08], [x + 0.08, y + 0.9, z + 0.08], rc, col("#f4f1ea"));
+      }
+    });
+}
+
+/** A small deterministic hash 0..1 from a position (rock sizes and turns). */
+const hash01 = (x: number, z: number): number => {
+  const v = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
+  return v - Math.floor(v);
+};
+
+/** Bike features: banked berms on the outside of bends, dirt kickers on the straights, rock gardens. */
+function bikeFeatures(mb: MeshBuilder, world: World, S: Sample[], N: { x: number; z: number }[], half: number, lift: number, features: readonly string[]): void {
+  const dirt = col("#6f4f33"),
+    dirtL = col("#8d6a46"),
+    rockC = col("#8b8781"),
+    rockD = col("#6f6b66");
+  const h = (x: number, z: number) => world.heightAt(x, z);
+  if (features.includes("berms")) {
+    // turn per sample from the change in direction over ~6 m
+    for (let i = 3; i < S.length - 3; i++) {
+      const a = S[i - 3],
+        b = S[i + 3];
+      const turn = a.dx * b.dz - a.dz * b.dx; // sin of the turn angle (sign = which way)
+      if (Math.abs(turn) < 0.18) continue;
+      const s = turn > 0 ? -1 : 1; // the outside of the bend
+      const p = S[i],
+        q = S[i + 1],
+        np = N[i],
+        nq = N[i + 1];
+      const P = (c: Sample, n: { x: number; z: number }, o: number, up: number): V3 => [c.x + n.x * o * s, h(c.x + n.x * o * s, c.z + n.z * o * s) + up, c.z + n.z * o * s];
+      const bank = 0.6 * Math.min(1, (Math.abs(turn) - 0.18) / 0.3 + 0.5);
+      // banked face from the trail edge up and out, then a back slope down into the ground
+      const top = lift + 0.2;
+      // a curved face in two steps (flat at the trail, steep at the lip)
+      mb.quad(P(p, np, half - 0.3, top), P(q, nq, half - 0.3, top), P(q, nq, half + 0.4, top + bank * 0.3), P(p, np, half + 0.4, top + bank * 0.3), dirtL, [-np.x * s, 1, -np.z * s]);
+      mb.quad(P(p, np, half + 0.4, top + bank * 0.3), P(q, nq, half + 0.4, top + bank * 0.3), P(q, nq, half + 0.9, top + bank), P(p, np, half + 0.9, top + bank), dirtL, [-np.x * s, 1, -np.z * s]);
+      mb.quad(P(p, np, half + 0.9, top + bank), P(q, nq, half + 0.9, top + bank), P(q, nq, half + 2.0, -0.1), P(p, np, half + 2.0, -0.1), dirt, [np.x * s, 1, np.z * s]);
+    }
+  }
+  if (features.includes("jumps")) {
+    for (let i = 8; i < S.length - 6; i += 22) {
+      const a = S[i - 2],
+        b = S[i + 2];
+      if (Math.abs(a.dx * b.dz - a.dz * b.dx) > 0.12) continue; // straights only
+      const p = S[i];
+      const len = 2.6,
+        hi = 0.9,
+        w = Math.max(1, half * 0.9);
+      const px = -p.dz,
+        pz = p.dx;
+      const at = (along: number, across: number, up: number): V3 => {
+        const x = p.x + p.dx * along + px * across,
+          z = p.z + p.dz * along + pz * across;
+        return [x, h(p.x, p.z) + lift + 0.15 + up, z];
+      };
+      // ramp (rising downhill), lip face, two sides
+      mb.quad(at(0, -w, 0), at(0, w, 0), at(len, w, hi), at(len, -w, hi), dirtL, [-p.dx, 1, -p.dz]);
+      mb.quad(at(len, -w, hi), at(len, w, hi), at(len + 0.5, w, -0.5), at(len + 0.5, -w, -0.5), dirt, [p.dx, 0.5, p.dz]);
+      for (const sd of [-1, 1]) {
+        mb.triOut(at(0, w * sd, 0), at(len, w * sd, hi), at(len, w * sd, -0.3), dirt, [px * sd, 0, pz * sd]);
+        mb.triOut(at(len, w * sd, hi), at(len + 0.5, w * sd, -0.5), at(len, w * sd, -0.3), dirt, [px * sd, 0, pz * sd]);
+      }
+    }
+  }
+  if (features.includes("rocks")) {
+    for (let i = 5; i < S.length - 3; i += 9) {
+      const p = S[i];
+      for (let k = 0; k < 3; k++) {
+        const r = hash01(p.x + k * 3.1, p.z - k * 1.7);
+        const across = (r - 0.5) * 2 * (half + 0.6);
+        const along = (hash01(p.z + k, p.x - k) - 0.5) * 2.5;
+        const x = p.x + p.dx * along - p.dz * across,
+          z = p.z + p.dz * along + p.dx * across;
+        const sz = 0.25 + r * 0.35;
+        const y = h(x, z) + (Math.abs(across) < half ? lift + 0.1 : -0.05); // on the trail, or bedded in the ground beside it
+        const ang = r * Math.PI;
+        const u: V3 = [Math.cos(ang) * sz * 2, 0, Math.sin(ang) * sz * 2],
+          wv: V3 = [-Math.sin(ang) * sz * 1.6, 0, Math.cos(ang) * sz * 1.6];
+        mb.box([x - u[0] / 2 - wv[0] / 2, y, z - u[2] / 2 - wv[2] / 2], u, [0, sz * 1.1, 0], wv, k % 2 ? rockD : rockC);
+      }
     }
   }
 }

@@ -49,5 +49,5 @@ export function warmthLabel(season: SeasonKind): string {
 /** "Winter 2" / "Summer 2". */
 export function seasonLabel(s: { kind?: SeasonKind; year: number } | null | undefined): string {
   if (!s) return "Winter 1";
-  return `${s.kind === "summer" ? "Summer" : "Winter"} ${s.year}`;
+  return `${s.kind === "summer" ? "Summer" : "Winter"} ${s.year ?? 1}`;
 }

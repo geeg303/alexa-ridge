@@ -12,9 +12,19 @@ export function waterTiles(world: World): number {
 
 /** Where a starter lake fits: flat open land in the base area (north of the lots), off to the side so the middle stays
  *  free for lifts. Returns the ellipse centre and radii in tiles, or null when nothing fits. */
-export function starterLakeSpot(world: World, rx = 9, ry = 6): { cx: number; cy: number; rx: number; ry: number } | null {
+export function starterLakeSpot(world: World, rx = 9, ry = 6, existing = false): { cx: number; cy: number; rx: number; ry: number } | null {
   const t = world.terrain;
   const n = t.size;
+  if (existing) {
+    // the centre of the lake already painted (bounding box of the water tiles)
+    let x0 = n, y0 = n, x1 = -1, y1 = -1;
+    for (let i = 0; i < t.ground.length; i++)
+      if (t.ground[i] === GROUND.water) {
+        const x = i % n, y = Math.floor(i / n);
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      }
+    return x1 < 0 ? null : { cx: Math.round((x0 + x1 + 1) / 2), cy: Math.round((y0 + y1 + 1) / 2), rx: Math.round((x1 - x0 + 1) / 2), ry: Math.round((y1 - y0 + 1) / 2) };
+  }
   const firstLot = Math.min(...world.lots.map((l) => l.y));
   let best: { cx: number; cy: number; score: number } | null = null;
   for (let cy = ry + 6; cy <= firstLot - ry - 4; cy += 2)
@@ -43,6 +53,7 @@ export function starterLakeSpot(world: World, rx = 9, ry = 6): { cx: number; cy:
 
 /** Paint a small lake with a sandy south shore into a new game's terrain (saved as terrain differences like any edit). */
 export function addStarterLake(world: World): boolean {
+  if (waterTiles(world) > 0) return false; // already has a lake
   const spot = starterLakeSpot(world);
   if (!spot) return false;
   const t = world.terrain;

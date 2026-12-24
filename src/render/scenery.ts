@@ -3,9 +3,11 @@ import * as THREE from "three";
 import { fbm, mulberry32 } from "../core/rng";
 import { GROUND, type Terrain } from "../core/terrain";
 import { MX0, MX1, MZ0, outerHeight } from "../core/mountain";
+import { groundLook, seasonOf, type SeasonKind } from "../core/season";
 import { clearedAt } from "../core/trails";
 import type { World } from "../core/world";
 import { col, MeshBuilder } from "./meshBuilder";
+import { drawnHeight, waterLevels } from "./water";
 
 /** Village terrain mesh: one vertex per grid point, coloured by the ground cover of the tiles around it. */
 export function buildTerrainMesh(world: World): THREE.Mesh {
@@ -31,6 +33,13 @@ export function buildTerrainMesh(world: World): THREE.Mesh {
   return m;
 }
 
+/** The other three tiles that share a grid point with tile (x, y). */
+const SHORE_N: [number, number][] = [
+  [-1, 0],
+  [0, -1],
+  [-1, -1],
+];
+
 /** Re-reads heights and ground cover into the terrain mesh (after terrain tools / undo). */
 export function updateTerrainMesh(m: THREE.Mesh, world: World, area?: { x0: number; y0: number; x1: number; y1: number }): void {
   const t = world.terrain;
@@ -42,12 +51,24 @@ export function updateTerrainMesh(m: THREE.Mesh, world: World, area?: { x0: numb
   const pos = m.geometry.getAttribute("position") as THREE.BufferAttribute;
   const clr = m.geometry.getAttribute("color") as THREE.BufferAttribute;
   const ground = world.catalog.ground;
+  const season = seasonOf(world.sim);
+  const looks = ground.map((g) => groundLook(g, season));
+  const levels = waterLevels(t); // lake beds are drawn deeper than the real ground (render/water.ts)
   const c = new THREE.Color();
   for (let y = Y0; y <= Y1; y++)
     for (let x = X0; x <= X1; x++) {
       const i = y * n + x;
-      pos.setXYZ(i, x, t.h(x, y), y);
-      const g = ground[t.groundAt(Math.min(x, t.size - 1), Math.min(y, t.size - 1))] ?? ground[0];
+      pos.setXYZ(i, x, drawnHeight(t, levels, x, y), y);
+      let gi = t.groundAt(Math.min(x, t.size - 1), Math.min(y, t.size - 1));
+      // a shore point takes the colour of a dry tile next to it, so lake banks above the water aren't painted blue
+      if (gi === GROUND.water) for (const [dx, dy] of SHORE_N) {
+        const k = t.groundAt(Math.max(0, Math.min(t.size - 1, x + dx)), Math.max(0, Math.min(t.size - 1, y + dy)));
+        if (k !== GROUND.water) {
+          gi = k;
+          break;
+        }
+      }
+      const g = looks[gi] ?? looks[0];
       c.copy(col(g.color)).lerp(col(g.alt), fbm(x / 6, y / 6, world.seed + 9, 2));
       clr.setXYZ(i, c.r, c.g, c.b);
     }
@@ -58,24 +79,37 @@ export function updateTerrainMesh(m: THREE.Mesh, world: World, area?: { x0: numb
   m.geometry.computeBoundingBox();
 }
 
+/** Colour of a surroundings triangle: rock on steep faces, forest patches, snow (winter) or meadow and alpine grass
+ * with snow left only on the highest peaks (summer). */
+export function surroundColor(season: SeasonKind, h: number, steep: number, forest: boolean, patch: number): string {
+  if (steep > 0.6) return h > 220 ? "#7d7a78" : "#64605d";
+  if (season === "summer") {
+    if (forest) return "#4a6b45";
+    if (h > 520 || (h > 400 && patch > 0.56)) return "#eef2f6"; // last snowfields on the highest peaks
+    if (h > 230) return "#8e9479"; // alpine scree and grass
+    return h > 140 ? "#7f9a5a" : "#73934f";
+  }
+  if (forest) return "#6f8a74";
+  return h > 160 ? "#f7f9fd" : "#dce6f2";
+}
+
 /** Far mountains and valley walls around the village and the ski mountain (the ski mountain itself is render/mountain.ts). */
-export function buildSurroundings(t: Terrain, seed: number): THREE.Mesh {
+export function buildSurroundings(t: Terrain, seed: number, season: SeasonKind = "winter"): THREE.Mesh {
   const mb = new MeshBuilder();
   const size = t.size;
-  const rock = col("#7d7a78"),
-    rockD = col("#64605d"),
-    snow = col("#f7f9fd"),
-    snowB = col("#dce6f2"),
-    forest = col("#6f8a74");
+  const winter: string[] = [],
+    summer: string[] = [];
   const shade = (a: number[], b: number[], c: number[]) => {
     const h = (a[1] + b[1] + c[1]) / 3;
     const nx = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).cross(new THREE.Vector3(c[0] - a[0], c[1] - a[1], c[2] - a[2])).normalize();
     const steep = 1 - Math.abs(nx.y);
     const mx = (a[0] + b[0] + c[0]) / 3,
       mz = (a[2] + b[2] + c[2]) / 3;
-    if (steep > 0.6) return h > 220 ? rock : rockD;
-    if (h < 320 && fbm(mx / 70, mz / 70, seed + 13, 3) > 0.56) return forest; // tree-line patches
-    return h > 160 ? snow : snowB;
+    const forest = h < 320 && fbm(mx / 70, mz / 70, seed + 13, 3) > 0.56; // tree-line patches
+    const patch = h > 400 ? fbm(mx / 50, mz / 50, seed + 17, 2) : 0;
+    winter.push(surroundColor("winter", h, steep, forest, patch));
+    summer.push(surroundColor("summer", h, steep, forest, patch));
+    return col(season === "summer" ? summer[summer.length - 1] : winter[winter.length - 1]);
   };
   const P = (x: number, z: number): [number, number, number] => [x, outerHeight(t, x, z, seed), z];
   const grid = (x0: number, x1: number, z0: number, z1: number, step: number, skipAt: (x: number, z: number, step: number) => boolean) => {
@@ -95,7 +129,28 @@ export function buildSurroundings(t: Terrain, seed: number): THREE.Mesh {
   const m = new THREE.Mesh(mb.geometry(), new THREE.MeshLambertMaterial({ vertexColors: true }));
   m.name = "surroundings";
   m.receiveShadow = true;
+  // M9: both seasons' colours, one per triangle, so a season switch is a single colour-buffer copy
+  const perVertex = (list: string[]) => {
+    const out = new Float32Array(list.length * 9);
+    list.forEach((hex, i) => {
+      const c = col(hex);
+      for (let k = 0; k < 3; k++) out.set([c.r, c.g, c.b], i * 9 + k * 3);
+    });
+    return out;
+  };
+  m.userData.colors = { winter: perVertex(winter), summer: perVertex(summer) };
+  m.userData.season = season;
   return m;
+}
+
+/** Recolour the surroundings for a season (no geometry change). */
+export function setSurroundingsSeason(m: THREE.Mesh, season: SeasonKind): void {
+  const cs = m.userData.colors as Record<SeasonKind, Float32Array> | undefined;
+  if (!cs || m.userData.season === season) return;
+  const attr = m.geometry.getAttribute("color") as THREE.BufferAttribute;
+  (attr.array as Float32Array).set(cs[season]);
+  attr.needsUpdate = true;
+  m.userData.season = season;
 }
 
 /**
@@ -136,13 +191,15 @@ export function disposeGroup(o: THREE.Object3D): void {
   });
 }
 
-/** One low-poly pine (about 6 m tall at scale 1). */
-export function pineGeometry(): THREE.BufferGeometry {
+const PINE_SNOW = "#eef3f8";
+
+/** One low-poly pine (about 6 m tall at scale 1). The snow-cap vertices are listed in userData for setPineSeason. */
+export function pineGeometry(season: SeasonKind = "winter"): THREE.BufferGeometry {
   const mb = new MeshBuilder();
   const trunk = col("#5b3a24"),
     g1 = col("#2f5a3c"),
-    g2 = col("#3b6b48"),
-    sn = col("#eef3f8");
+    g2 = col("#3b6b48");
+  const caps: number[] = [];
   mb.aabb([-0.15, 0, -0.15], [0.15, 1.2, 0.15], trunk);
   const cone = (y: number, r: number, h: number, c: THREE.Color, capSnow: boolean) => {
     const seg = 7;
@@ -155,39 +212,70 @@ export function pineGeometry(): THREE.BufferGeometry {
       const mid0: [number, number, number] = [p0[0] * 0.45, y + h * 0.55, p0[2] * 0.45];
       const mid1: [number, number, number] = [p1[0] * 0.45, y + h * 0.55, p1[2] * 0.45];
       mb.quad(p0, p1, mid1, mid0, c, [Math.cos(a0) + Math.cos(a1), 0.4, Math.sin(a0) + Math.sin(a1)]);
-      mb.triOut(mid0, mid1, top, capSnow ? sn : c, [Math.cos(a0) + Math.cos(a1), 1, Math.sin(a0) + Math.sin(a1)]);
+      if (capSnow) caps.push(mb.pos.length / 3);
+      mb.triOut(mid0, mid1, top, c, [Math.cos(a0) + Math.cos(a1), 1, Math.sin(a0) + Math.sin(a1)]);
       mb.triOut(p0, p1, [0, y, 0], c, [0, -1, 0]);
     }
   };
   cone(0.8, 1.6, 2.6, g1, false);
   cone(2.3, 1.25, 2.4, g2, false);
   cone(3.7, 0.9, 2.3, g1, true);
-  return mb.geometry();
+  const g = mb.geometry();
+  g.userData.caps = { first: caps, green: "#2f5a3c" };
+  setPineSeason(g, season);
+  return g;
 }
 
 /** A cheap pine for distant mountain forest: two 5-sided cones, 10 triangles (thousands of these are drawn). */
-export function lowPineGeometry(): THREE.BufferGeometry {
+export function lowPineGeometry(season: SeasonKind = "winter"): THREE.BufferGeometry {
   const mb = new MeshBuilder();
   const g1 = col("#2f5a3c"),
-    g2 = col("#3b6b48"),
-    sn = col("#eef3f8");
-  const cone = (y: number, r: number, h: number, c: THREE.Color, top: THREE.Color) => {
+    g2 = col("#3b6b48");
+  const caps: number[] = [];
+  const cone = (y: number, r: number, h: number, c: THREE.Color, snowTop: boolean) => {
     const seg = 5;
     for (let i = 0; i < seg; i++) {
       const a0 = (i / seg) * Math.PI * 2,
         a1 = ((i + 1) / seg) * Math.PI * 2;
-      mb.triOut([Math.cos(a0) * r, y, Math.sin(a0) * r], [Math.cos(a1) * r, y, Math.sin(a1) * r], [0, y + h, 0], i % 2 ? c : top, [Math.cos(a0) + Math.cos(a1), 0.5, Math.sin(a0) + Math.sin(a1)]);
+      if (snowTop && i % 2 === 0) caps.push(mb.pos.length / 3);
+      mb.triOut([Math.cos(a0) * r, y, Math.sin(a0) * r], [Math.cos(a1) * r, y, Math.sin(a1) * r], [0, y + h, 0], c, [Math.cos(a0) + Math.cos(a1), 0.5, Math.sin(a0) + Math.sin(a1)]);
     }
   };
-  cone(0.4, 1.7, 3.6, g1, g1);
-  cone(2.6, 1.15, 3.6, g2, sn);
-  return mb.geometry();
+  cone(0.4, 1.7, 3.6, g1, false);
+  cone(2.6, 1.15, 3.6, g2, true);
+  const g = mb.geometry();
+  g.userData.caps = { first: caps, green: "#46784f" };
+  setPineSeason(g, season);
+  return g;
+}
+
+/** Snow caps on (winter) or off (summer): rewrites the colours of the cap triangles only. */
+export function setPineSeason(g: THREE.BufferGeometry, season: SeasonKind): void {
+  const caps = g.userData.caps as { first: number[]; green: string } | undefined;
+  if (!caps || g.userData.season === season) return;
+  const attr = g.getAttribute("color") as THREE.BufferAttribute;
+  const c = col(season === "summer" ? caps.green : PINE_SNOW);
+  for (const v of caps.first) for (let k = 0; k < 3; k++) attr.setXYZ(v + k, c.r, c.g, c.b);
+  attr.needsUpdate = true;
+  g.userData.season = season;
+}
+
+/** Season look of a forest group built by tiledInstances (they share one pine geometry). */
+export function setForestSeason(group: THREE.Object3D, season: SeasonKind): void {
+  const seen = new Set<THREE.BufferGeometry>();
+  group.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.geometry && !seen.has(m.geometry)) {
+      seen.add(m.geometry);
+      setPineSeason(m.geometry, season);
+    }
+  });
 }
 
 /** Instanced pines on open snow (not on lots or streets). */
 export function buildForest(world: World): THREE.Group {
   const t = world.terrain;
-  const geo = pineGeometry();
+  const geo = pineGeometry(seasonOf(world.sim));
   const rnd = mulberry32(world.seed + 3);
   const spots: THREE.Matrix4[] = [];
   const q = new THREE.Quaternion(),

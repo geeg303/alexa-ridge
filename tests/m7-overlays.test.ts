@@ -134,7 +134,7 @@ describe("overlay colour helpers", () => {
   });
 
   it("legends exist for every overlay", () => {
-    expect(OVERLAYS.map((o) => o.id)).toEqual(["none", "snow", "surface", "avalanche", "lifts", "crowds"]);
+    expect(OVERLAYS.map((o) => o.id)).toEqual(["none", "snow", "surface", "avalanche", "lifts", "crowds", "wet"]);
     for (const o of OVERLAYS.slice(1)) {
       expect(o.legend.length).toBeGreaterThan(2);
       for (const l of o.legend) expect(l.color).toMatch(hex);

@@ -3,7 +3,9 @@
 import { useMemo, useState } from "preact/hooks";
 import type { NeedId } from "../core/catalog";
 import type { Place, Service } from "../core/sim/places";
-import { minuteOf, type ArchetypeId, type SummerArchetypeId, type DayLedger, type Guest, type SimState, type Thought } from "../core/sim/types";
+import { minuteOf, type ArchetypeId, type SummerArchetypeId, type DayLedger, type Guest, type SeasonKind, type SimState, type Thought } from "../core/sim/types";
+import { seasonOf, warmthLabel } from "../core/season";
+import { costKeys, costLabel, incomeKeys, incomeLabel, summerActivity, type ActivityCtx } from "../game/summerApi";
 
 // Defaults match data/economy.json; the parent can override them.
 const DEFAULT_OPEN = 480;
@@ -54,38 +56,40 @@ const SKILL = [
   { sym: "◆", cls: "black", name: "Black" },
   { sym: "◆◆", cls: "double", name: "Double black" },
 ] as const;
-const INCOME_LABEL: Record<string, string> = {
-  tickets: "Lift tickets", rentals: "Rentals", food: "Food & drink", retail: "Retail", rooms: "Rooms", spa: "Spa", activities: "Activities", parking: "Parking",
-};
-const COST_LABEL: Record<string, string> = {
-  wages: "Wages", lifts: "Lift operation", buildings: "Building upkeep", snowmaking: "Snowmaking", grooming: "Grooming", utilities: "Utilities",
-};
-const NEEDS: { id: NeedId; label: string; icon: string }[] = [
-  { id: "energy", label: "Energy", icon: "⚡" },
-  { id: "hunger", label: "Hunger", icon: "🍲" },
-  { id: "warmth", label: "Warmth", icon: "🔥" },
-  { id: "fun", label: "Fun", icon: "🎿" },
-  { id: "bathroom", label: "Bathroom", icon: "🚻" },
-  { id: "shopping", label: "Shopping", icon: "🛍" },
-];
+/** The six needs with their labels for a season (warmth is Comfort in summer). */
+export function needRows(season: SeasonKind): { id: NeedId; label: string; icon: string }[] {
+  const summer = season === "summer";
+  return [
+    { id: "energy", label: "Energy", icon: "⚡" },
+    { id: "hunger", label: "Hunger", icon: "🍲" },
+    { id: "warmth", label: warmthLabel(season), icon: summer ? "🌤" : "🔥" },
+    { id: "fun", label: "Fun", icon: summer ? "🚵" : "🎿" },
+    { id: "bathroom", label: "Bathroom", icon: "🚻" },
+    { id: "shopping", label: "Shopping", icon: "🛍" },
+  ];
+}
 const SERVICE_LABEL: Record<Service, string> = {
-  ticket: "Tickets", rental: "Rentals", food: "Food", bar: "Bar", shop: "Shop", spa: "Spa", play: "Activity", warm: "Warm-up", toilet: "Restrooms", checkin: "Check-in", park: "Terrain park",
+  ticket: "Tickets", rental: "Rentals", food: "Food", bar: "Bar", shop: "Shop", spa: "Spa", play: "Activity", warm: "Warm-up", toilet: "Restrooms", checkin: "Check-in", park: "Terrain park", bikes: "Bike rental", lake: "Lake",
 };
 const SERVICE_VERB: Record<string, string> = {
   ticket: "Buying a lift ticket at", rental: "Renting gear at", food: "Eating at", bar: "Having a drink at", shop: "Shopping at", spa: "Relaxing at",
-  play: "Having fun at", warm: "Warming up at", toilet: "Using the restroom at", checkin: "Checking in at", park: "Riding the park at",
+  play: "Having fun at", warm: "Warming up at", toilet: "Using the restroom at", checkin: "Checking in at", park: "Riding the park at", bikes: "Renting a bike at", lake: "Enjoying the lake at",
   room: "Resting in their room at", sleep: "Sleeping at",
 };
 
 // ------------------------------------------------------------------ activity text
-/** What a guest is doing, in words. Shared by the guest list and the inspector. */
-export function activityText(g: Guest, names: Names): string {
+/** What a guest is doing, in words. Shared by the guest list and the inspector. `ctx` (M9) adds summer wording:
+ *  hiking up / down, riding a bike trail, sightseers riding a lift back down. */
+export function activityText(g: Guest, names: Names, ctx?: ActivityCtx): string {
+  const sm = summerActivity(g, names.trail, names.lift, ctx);
+  if (sm) return sm;
   const a = g.act;
   switch (a.k) {
     case "walk": {
       const t = a.then;
       if (t.k === "use") return `Walking to ${names.place(t.place)}`;
       if (t.k === "lift") return `Heading to ${names.lift(t.lift)}`;
+      if (t.k === "hike") return `Walking to the trailhead of ${names.trail(t.trail)}`;
       if (t.k === "leave") return "Heading home";
       if (t.k === "room") return g.stay.kind === "lodging" ? `Walking to ${names.place(g.stay.place)}` : "Walking to their room";
       return a.label ? (/^[A-Z][a-z]+ing\b/.test(a.label) ? a.label : `Walking to ${a.label}`) : "Wandering the village";
@@ -93,11 +97,13 @@ export function activityText(g: Guest, names: Names): string {
     case "mwalk": {
       const t = a.then;
       if (t.k === "lift") return `Walking to ${names.lift(t.lift)}`;
+      if (t.k === "hike") return `Walking to the trailhead of ${names.trail(t.trail)}`;
       if (t.k === "use") return `Walking to ${names.place(t.place)}`;
       if (t.k === "leave") return "Heading home";
-      return "Walking across the snow";
+      return ctx?.season === "summer" ? "Walking across the mountain" : "Walking across the snow";
     }
     case "use":
+      if (a.service === "warm" && ctx?.season === "summer") return `Cooling off at ${names.place(a.place)}`;
       return `${SERVICE_VERB[a.service] ?? "Visiting"} ${names.place(a.place)}`;
     case "queue":
       return `Queueing for ${names.lift(a.lift)}`;
@@ -130,10 +136,10 @@ function Stars({ value, testid }: { value: number; testid?: string }) {
   );
 }
 
-function SkillMark({ skill }: { skill: number }) {
+function SkillMark({ skill, summer }: { skill: number; summer?: boolean }) {
   const s = SKILL[skill] ?? SKILL[0];
   return (
-    <span class={"rs-skill " + s.cls} title={`Skis up to ${s.name.toLowerCase()} runs`}>
+    <span class={"rs-skill " + s.cls} title={summer ? `Takes on trails up to ${s.name.toLowerCase()}` : `Skis up to ${s.name.toLowerCase()} runs`}>
       {s.sym}
     </span>
   );
@@ -221,6 +227,7 @@ export function ResortPanel({
   open = DEFAULT_OPEN,
   tickSeconds = DEFAULT_TICK_SECONDS,
   extra = [],
+  actx,
 }: {
   state: SimState;
   places: Place[];
@@ -234,6 +241,8 @@ export function ResortPanel({
   tickSeconds?: number;
   /** more tabs (M7: reports, operations, conditions) */
   extra?: { id: string; label: string; icon: string; render: () => preact.ComponentChildren }[];
+  /** M9: summer wording for guest activities (summerApi activityCtx) */
+  actx?: ActivityCtx;
 }) {
   const [tab, setTab] = useState<string>("overview");
   const nm = useMemo<Names>(() => {
@@ -265,7 +274,7 @@ export function ResortPanel({
       <div class="rs-body">
         {tab === "overview" && <Overview state={state} />}
         {tab === "money" && <MoneyTab state={state} />}
-        {tab === "guests" && <GuestsTab state={state} names={nm} onSelectGuest={onSelectGuest} />}
+        {tab === "guests" && <GuestsTab state={state} names={nm} onSelectGuest={onSelectGuest} actx={actx} />}
         {extra.map((t) => (tab === t.id ? t.render() : null))}
         {tab === "places" && <PlacesTab state={state} places={places} minute={minuteOf(state, open, tickSeconds)} onSelectPlace={onSelectPlace} />}
       </div>
@@ -357,8 +366,7 @@ function Overview({ state }: { state: SimState }) {
   );
 }
 
-function orderedKeys(r: Record<string, number>, labels: Record<string, string>): string[] {
-  const known = Object.keys(labels);
+function orderedKeys(r: Record<string, number>, known: string[]): string[] {
   return [...known, ...Object.keys(r).filter((k) => !known.includes(k)).sort()];
 }
 
@@ -367,15 +375,16 @@ function MoneyTab({ state }: { state: SimState }) {
   const inc = sum(t.income);
   const cost = sum(t.costs);
   const days = state.history.slice(-7).reverse();
+  const season = seasonOf(state);
   return (
     <div class="rs-moneytab" data-testid="resort-money">
       <div class="rs-ledger">
         <h4>
           Income today <Money n={inc} />
         </h4>
-        {orderedKeys(t.income, INCOME_LABEL).map((k) => (
+        {orderedKeys(t.income, incomeKeys(season)).map((k) => (
           <div class={"rs-line" + (t.income[k] ? "" : " zero")}>
-            <span>{INCOME_LABEL[k] ?? cap(k)}</span>
+            <span>{incomeLabel(k)}</span>
             <Money n={t.income[k] ?? 0} />
           </div>
         ))}
@@ -384,9 +393,9 @@ function MoneyTab({ state }: { state: SimState }) {
         <h4>
           Costs today <Money n={-cost} />
         </h4>
-        {orderedKeys(t.costs, COST_LABEL).map((k) => (
+        {orderedKeys(t.costs, costKeys(season)).map((k) => (
           <div class={"rs-line" + (t.costs[k] ? "" : " zero")}>
-            <span>{COST_LABEL[k] ?? cap(k)}</span>
+            <span>{costLabel(k)}</span>
             <Money n={-(t.costs[k] ?? 0)} />
           </div>
         ))}
@@ -436,13 +445,13 @@ function MoneyTab({ state }: { state: SimState }) {
 
 const MAX_ROWS = 200;
 
-function GuestsTab({ state, names, onSelectGuest }: { state: SimState; names: Names; onSelectGuest: (id: number) => void }) {
+function GuestsTab({ state, names, onSelectGuest, actx }: { state: SimState; names: Names; onSelectGuest: (id: number) => void; actx?: ActivityCtx }) {
   const [q, setQ] = useState("");
   const all = onSite(state);
   const needle = q.trim().toLowerCase();
   const rows = needle
     ? all.filter((g) => {
-        const hay = `${g.name} ${ARCH_NAME[g.arch]} ${activityText(g, names)}`.toLowerCase();
+        const hay = `${g.name} ${ARCH_NAME[g.arch]} ${activityText(g, names, actx)}`.toLowerCase();
         return hay.includes(needle);
       })
     : all;
@@ -465,8 +474,8 @@ function GuestsTab({ state, names, onSelectGuest }: { state: SimState; names: Na
           <button class="rs-grow" onClick={() => onSelectGuest(g.id)} data-testid={`guest-row-${g.id}`}>
             <span class="nm">{g.name}</span>
             <span class={"rs-arch " + g.arch}>{ARCH_NAME[g.arch]}</span>
-            <SkillMark skill={g.skill} />
-            <span class="act">{activityText(g, names)}</span>
+            <SkillMark skill={g.skill} summer={actx?.season === "summer"} />
+            <span class="act">{activityText(g, names, actx)}</span>
             <Bar value={g.sat} label="Satisfaction" />
           </button>
         ))}
@@ -531,8 +540,10 @@ function PlacesTab({ state, places, minute, onSelectPlace }: { state: SimState; 
 // ------------------------------------------------------------------ GuestInspector
 const thoughtTime = (t: Thought["t"]) => `Day ${Math.floor(t / 1440)} · ${clockText(t % 1440)}`;
 
-export function GuestInspector({ guest: g, names, onClose }: { guest: Guest; names: Names; onClose: () => void }) {
+export function GuestInspector({ guest: g, names, onClose, actx }: { guest: Guest; names: Names; onClose: () => void; actx?: ActivityCtx }) {
   const thoughts = [...g.thoughts].reverse();
+  const season: SeasonKind = actx?.season ?? "winter";
+  const summer = season === "summer";
   return (
     <div class="rs-inspector" data-testid="guest-inspector">
       <div class="hd">
@@ -540,7 +551,7 @@ export function GuestInspector({ guest: g, names, onClose }: { guest: Guest; nam
           <h3>{g.name}</h3>
           <div class="sub">
             <span class={"rs-arch " + g.arch}>{ARCH_NAME[g.arch]}</span>
-            <SkillMark skill={g.skill} />
+            <SkillMark skill={g.skill} summer={summer} />
             <span class="rs-budget" title="Spending budget">
               {"$".repeat(g.budget + 1)}
               <i>{"$".repeat(2 - g.budget)}</i>
@@ -552,14 +563,14 @@ export function GuestInspector({ guest: g, names, onClose }: { guest: Guest; nam
         </button>
       </div>
       <div class="now" data-testid="guest-activity">
-        {activityText(g, names)}
+        {activityText(g, names, actx)}
       </div>
       <div class="stay muted">
         {g.stay.kind === "day"
           ? "Day visitor"
           : `Staying at ${names.place(g.stay.place)} · ${g.stay.nightsLeft} night${g.stay.nightsLeft === 1 ? "" : "s"} left`}
         {g.ticket ? " · 🎫 ticket" : ""}
-        {g.gear ? " · 🎿 gear" : ""}
+        {g.gear ? (summer ? " · 🚲 bike" : " · 🎿 gear") : ""}
       </div>
       <div class="sat">
         <span>Satisfaction</span>
@@ -567,8 +578,8 @@ export function GuestInspector({ guest: g, names, onClose }: { guest: Guest; nam
         <b style={{ color: satColor(g.sat) }}>{Math.round(g.sat)}</b>
       </div>
       <div class="needs">
-        {NEEDS.map((n) => (
-          <div class="need">
+        {needRows(season).map((n) => (
+          <div class="need" data-testid={`guest-need-${n.id}`}>
             <span>
               {n.icon} {n.label}
             </span>
@@ -581,7 +592,7 @@ export function GuestInspector({ guest: g, names, onClose }: { guest: Guest; nam
           Spent <Money n={g.spent} />
         </span>
         <span>
-          Runs today <b>{g.runs}</b>
+          {summer ? "Laps today" : "Runs today"} <b>{g.runs}</b>
         </span>
       </div>
       <div class="thoughts">

@@ -5,6 +5,8 @@ import { fairPrice, issueCounts, priceVerdict, type Business } from "../core/bus
 import type { Game, UIState, VillagePanel } from "../game/engine";
 import { money } from "../game/engine";
 import { ObjCard } from "./panels";
+import { seasonOf } from "../core/season";
+import { bizSeasonNote } from "../game/summerApi";
 
 const hour = (h: number) => (h === 0 || h === 24 ? "midnight" : h === 12 ? "noon" : h < 12 ? `${h} am` : `${h - 12} pm`);
 const SEV_ICON = { error: "⛔", warn: "⚠", tip: "💡" } as const;
@@ -14,6 +16,7 @@ export function BusinessPanel({ game, s }: { game: Game; s: UIState }) {
   const list = s.businesses;
   const focus = list.find((b) => b.key === s.bizFocus) ?? list[0];
   const wages = list.reduce((t, b) => t + b.wages, 0);
+  const season = seasonOf(game.world.sim);
   if (!list.length)
     return (
       <div class="bizpanel empty" data-testid="biz-panel">
@@ -23,7 +26,8 @@ export function BusinessPanel({ game, s }: { game: Game; s: UIState }) {
         <ul class="bizhints">
           {game.world.catalog.businesses.map((d) => (
             <li>
-              <span class="ic">{d.icon}</span> <b>{d.name}</b>: {d.desc}
+              <span class="ic">{d.icon}</span> <b>{d.name}</b>
+              {d.season && <i class="bizseason"> ({d.season === "summer" ? "summer only" : "winter only"})</i>}: {d.desc}
             </li>
           ))}
         </ul>
@@ -34,6 +38,7 @@ export function BusinessPanel({ game, s }: { game: Game; s: UIState }) {
       <div class="bizlist">
         {list.map((b) => {
           const n = issueCounts(b.issues);
+          const sn = bizSeasonNote(b.def, season);
           return (
             <button class={"bizrow" + (b === focus ? " on" : "")} onClick={() => game.focusBusiness(b.key)} data-testid={`biz-${b.def.id}`}>
               <span class="ic">{b.def.icon}</span>
@@ -41,6 +46,11 @@ export function BusinessPanel({ game, s }: { game: Game; s: UIState }) {
                 {b.def.name}
                 {b.tier && <i> · {b.tier}</i>}
               </span>
+              {sn.label && (
+                <span class={"bizseason" + (sn.closed ? " closed" : "")} title={sn.closed ? "Closed for the season" : sn.label} data-testid={`biz-season-${b.def.id}`}>
+                  {b.def.season === "summer" ? "☀️" : "❄️"}
+                </span>
+              )}
               <span class="q" title="Quality">
                 ★ {b.quality}
               </span>
@@ -61,6 +71,7 @@ function BusinessDetail({ game, b }: { game: Game; b: Business }) {
   const st = b.settings;
   const verdict = d.price ? priceVerdict(d, st.price, b.quality) : null;
   const step = d.price ? (d.price.max >= 300 ? 10 : d.price.max >= 100 ? 5 : 1) : 1;
+  const sn = bizSeasonNote(d, seasonOf(game.world.sim));
   return (
     <div class="bizdetail" data-testid="biz-detail">
       <h3>
@@ -71,6 +82,12 @@ function BusinessDetail({ game, b }: { game: Game; b: Business }) {
         <span style={{ width: `${b.quality}%` }} />
         <em>Quality {b.quality}/100</em>
       </div>
+      {sn.label && (
+        <p class={"bizseason-note" + (sn.closed ? " closed" : "")} data-testid="biz-season">
+          {d.season === "summer" ? "☀️" : "❄️"} {sn.label}
+          {sn.closed && <b data-testid="biz-season-closed"> · Closed for the season</b>}
+        </p>
+      )}
       {b.issues.length ? (
         <ul class="issues" data-testid="biz-issues">
           {b.issues.map((i) => (

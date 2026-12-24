@@ -1,6 +1,8 @@
 // M8 first-time tutorial: the guided steps, their completion checks and progress persistence. Pure (no DOM): the UI
 // (src/ui/tutorial.tsx) shows the current step, and App.tsx feeds it the world, the UI state and the sim each update.
 import type { SimState } from "./sim/types";
+import { GROUND } from "./terrain";
+import { trailKind } from "./trails";
 import type { World } from "./world";
 
 /** Counts taken when a step starts, so "build something" steps can check that the player added one. */
@@ -202,19 +204,94 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   },
 ];
 
+// ------------------------------------------------------------------ M9: "Your first summer"
+
+/** Is there a bike trail on the mountain? */
+export function hasBikeTrail(world: World): boolean {
+  for (const t of world.trails.values()) if (trailKind(t) === "bike") return true;
+  return false;
+}
+/** Is there a lift that carries bikes in summer (lifts.json `summer.bikes`)? */
+export function hasBikeLift(world: World): boolean {
+  for (const l of world.lifts.values()) if (world.catalog.lifts.find((d) => d.id === l.def)?.summer?.bikes) return true;
+  return false;
+}
+/** Is any village tile water? */
+export function hasLake(world: World): boolean {
+  return world.terrain.ground.includes(GROUND.water);
+}
+/** Is a placed object providing a capability (e.g. "beach")? */
+export function hasObjectProviding(world: World, cap: string): boolean {
+  const ids = new Set(world.catalog.objects.filter((o) => (o.provides as string[] | undefined)?.includes(cap)).map((o) => o.id));
+  if (!ids.size) return false;
+  for (const o of world.objects.values()) if (ids.has(o.def)) return true;
+  return false;
+}
+
+export const SUMMER_TUTORIAL_STEPS: TutorialStep[] = [
+  {
+    id: "summer-welcome",
+    title: "Your first summer!",
+    text: "The snow has melted and Alexa Ridge is open for summer. Guests now come to hike, ride bikes, take the lifts for the view and play at the lake. Four quick steps get you started.",
+    hint: "Ski runs are closed until winter, and the rink and tubing hill wait for the snow. Operations has a Summer section for prices and lift hours.",
+    info: true,
+    done: () => true,
+  },
+  {
+    id: "bike-trail",
+    title: "Paint a bike trail",
+    text: "Go to the mountain, open Trails and pick “🚵 Bike trail”. Drag from the top of a lift down the hill, just like a ski run.",
+    hint: "Hiking trails (🥾) can go up or down and start right in the village. Bike trails can get berms, jumps and rock gardens in their info panel.",
+    target: "trail-kind-bike,mpanel-trails,to-mountain",
+    done: ({ world }) => hasBikeTrail(world),
+  },
+  {
+    id: "bike-lift",
+    title: "Open a lift for bikes",
+    text: "Riders need a lift that carries bikes: a detachable chair, six-pack or gondola. Build one from the Lifts tab, with its top station where your bike trail starts.",
+    hint: "Lift cards marked “☀️ 🚵” carry bikes. Plain chairs run in summer for sightseeing only; carpets and T-bars stay closed.",
+    target: "liftdef-detach4,mpanel-lifts,to-mountain",
+    done: ({ world }) => hasBikeLift(world),
+  },
+  {
+    id: "lake",
+    title: "Dig a lake",
+    text: "Back in the village, build on your lot, open Terrain and pick “Lake”. Drag to paint water. Guests swim, paddle and fish when it's hot.",
+    hint: "“Drain” turns water back into grass. Heat waves bring big crowds to the lake.",
+    target: "terrain-lake,tool-terrain,edit-lot,to-village",
+    done: ({ world }) => hasLake(world),
+  },
+  {
+    id: "beach",
+    title: "Place a beach",
+    text: "Open Outdoor in the village bar and place a beach right at the water's edge. It becomes a lake business by itself.",
+    hint: "Swim docks, boat rentals and fishing piers also need to touch the water. The Businesses tab warns if one doesn't.",
+    target: "vpanel-outdoor,to-village",
+    done: ({ world }) => hasObjectProviding(world, "beach"),
+  },
+  {
+    id: "summer-done",
+    title: "Have a great summer!",
+    text: "That's it. Summer lasts until mid-September and ends with its own report card. Then the snow comes back and winter starts again.",
+    hint: "Rain makes bike trails muddy, and thunderstorms stop chairs and gondolas in the afternoon. The Conditions tab shows which trails are open.",
+    info: true,
+    done: () => true,
+  },
+];
+
 /**
  * The step to show after this update: the next one if the current (non-info) step is done, else the same one.
  * Info steps only move on when the player presses Next. Returns TUTORIAL_STEPS.length when the last step is done.
  */
-export function nextStep(index: number, ctx: TutorialCtx, baseline?: TutorialSnapshot): number {
-  const step = TUTORIAL_STEPS[index];
+export function nextStep(index: number, ctx: TutorialCtx, baseline?: TutorialSnapshot, steps: TutorialStep[] = TUTORIAL_STEPS): number {
+  const step = steps[index];
   if (!step || step.info) return index;
   return step.done({ ...ctx, baseline: baseline ?? ctx.baseline }) ? index + 1 : index;
 }
 
 /** Whether Next can be pressed: info steps always, other steps once they're done. */
-export function canAdvance(index: number, ctx: TutorialCtx, baseline?: TutorialSnapshot): boolean {
-  const step = TUTORIAL_STEPS[index];
+export function canAdvance(index: number, ctx: TutorialCtx, baseline?: TutorialSnapshot, steps: TutorialStep[] = TUTORIAL_STEPS): boolean {
+  const step = steps[index];
   if (!step) return false;
   return !!step.info || step.done({ ...ctx, baseline: baseline ?? ctx.baseline });
 }
@@ -245,6 +322,11 @@ export function saveTutorial(storage: TutorialStorage, state: TutorialState): bo
   } catch {
     return false; // storage full or blocked
   }
+}
+
+/** M9: start the "Your first summer" steps the first time the resort is in summer (summerTutorialDone not set). */
+export function shouldStartSummerTutorial(sim: Pick<SimState, "season" | "summerTutorialDone"> | null | undefined): boolean {
+  return sim?.season?.kind === "summer" && !sim.summerTutorialDone;
 }
 
 /** Start the tutorial by itself only on a true first run: no tutorial progress saved and no autosave to continue. */
