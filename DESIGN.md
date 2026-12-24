@@ -2,7 +2,7 @@
 
 Title: **Alexa Ridge** (named for Gianna's wife Alexa); the player's resort is "Alexa Ridge" and its base village "Alexa Ridge Village". This is an original ski-resort tycoon and village builder. The mountain and the base village are both player-built, and the building mode, modeled on the Build and Buy modes of The Sims 2, is the heart of the game. No real resort names, trademarks or copied assets are used: everything is original and generated as low-poly geometry in code.
 
-Status: **M8 complete (tag `m8`). All eight milestones are done; what's next is up to Gianna (see TODO.md).**
+Status: **M8 complete (tag `m8`). M9 (summer season, section 15) is planned and waiting for Gianna's go-ahead.**
 
 ---
 
@@ -16,7 +16,7 @@ Status: **M8 complete (tag `m8`). All eight milestones are done; what's next is 
 - Runs in a desktop browser at 60 fps for a village of about 30 built lots and about 500 guests (target hardware: a mid-range laptop iGPU).
 
 **Non-goals for v1**
-- Multiplayer, mobile and touch controls, and summer mode (a later stretch goal).
+- Multiplayer, mobile and touch controls. (Summer was a v1 non-goal; it is now M9, section 15.)
 - Photoreal art. The look is flat-shaded low-poly with a warm, painterly color palette.
 - Individual Sims-style guests with personalities. Guests are lightweight agents driven by needs.
 
@@ -283,7 +283,7 @@ Each business has a price level (or explicit prices for tickets and rooms), open
 ### 10.1 Time and weather
 - **Time:** a day runs 8:00–22:00 active, with nights fast-forwarded. The season has a player-set opening and closing date.
 - **Weather:** a daily Markov model (clear / cloudy / snow / storm / warm spell) with temperature and snowfall. Powder days boost arrivals. Storms close upper lifts.
-- **Seasons:** v1 is winter, with spring melt reducing snow depth. Summer is a stretch goal.
+- **Seasons:** v1 is winter, with spring melt reducing snow depth. Summer comes in M9 (section 15).
 
 ### 10.2 Guests
 - **Arrival:** by car (needs parking) or shuttle, with a daily volume driven by resort rating, weather, price level and lodging capacity.
@@ -340,6 +340,7 @@ Each milestone ends running, with tests passing and a commit, plus a short summa
 | **M6** | Guests (needs, utility AI, hierarchical pathfinding), economy loop, room quality | Guests arrive, ski, eat, sleep; money moves; deterministic sim test with seed |
 | **M7** | Weather, seasons, breakdowns, avalanche control, reports, overlays | A full season plays out with reports |
 | **M8** | Polish: sound (procedural WebAudio), tutorial, balancing, content expansion, performance pass | Content targets met, 60 fps target on reference scene |
+| **M9** | Summer season (section 15): a year calendar, summer weather, green terrain, hiking and bike trails, summer lifts, a lake, summer guests, businesses and content, summer reports | A full year (winter, then summer) plays out with both report cards; guests hike, bike and use the lake; deterministic year test with seed |
 
 ---
 
@@ -347,4 +348,67 @@ Each milestone ends running, with tests passing and a commit, plus a short summa
 - **Build-mode complexity (walls, rooms, roofs):** a large unit-test suite around the triangle flood-fill and wall joins; ship features incrementally behind tool flags.
 - **Performance:** chunked merged geometry per lot and level, instancing, and simulation level-of-detail for guests. A frame-time overlay in the dev build.
 - **Content volume (150+ objects):** the recipe system plus a dev preview page. Content is authored in batches per milestone.
-- **Scope creep:** strict milestone gates; summer mode and extras go to TODO.md.
+- **Scope creep:** strict milestone gates; extras go to TODO.md.
+
+---
+
+## 15. M9: Summer season (planned)
+
+The resort opens a second season each year. Everything built for winter stays; summer adds what's needed to earn money on the same mountain and village without snow. Summer is optional: an **Operations** switch decides whether the resort opens for summer (on by default). With it off, the game skips to the next winter as it does now.
+
+### 15.1 Calendar
+- A year is: **winter** (Dec 1, 120 days, as now) → spring shoulder (closed, skipped) → **summer** (Jun 15 to Sep 15, 93 days) → fall shoulder (closed, skipped).
+- The clock bar shows the date, the season (Winter 2 / Summer 2) and the weather. Each season ends with its own report card and a pause, as winter does today. The skipped shoulders charge a reduced upkeep (buildings 25%, lifts 10%) in one lump on the report card, so off-seasons still cost something.
+- Season dates and lengths live in `data/seasons.json` (replacing `season` in weather.json; old saves read the old field).
+- Lift condition recovers part-way over each shoulder (off-season maintenance), scaled by the maintenance setting.
+
+### 15.2 Summer weather
+- Its own Markov model in `data/weather.json` under `summer`: **sunny, cloudy, rain, thunderstorm, heat wave**, with monthly temperatures (Jun 8–20 °C, Jul 12–26 °C, Aug 11–25 °C, early Sep cooling).
+- **Thunderstorms** close chairs and gondolas in the afternoon (lightning) and send hikers down. **Rain** cuts arrivals and turns bike trails muddy. **Heat waves** bring people to the lake and make guests thirsty and tired faster.
+- **Trail wetness** (0–100) per hike and bike trail replaces snow depth: rain raises it, sun and wind dry it. Bike trails close above a set wetness ("too muddy"), and riding them while wet wears them.
+- The village and mountain skies, light, rain (re-using the snowfall particles as rain) and fog follow the weather. Thunderstorms flash and rumble.
+
+### 15.3 How it looks
+- The mountain heightmap gets a summer colouring: meadow and grass on gentle slopes, darker forest floor under trees, rock on steep faces, and snowfields left only on the highest, steepest north faces. Pines lose their snow caps.
+- Each village ground cover in `data/ground.json` gets a `summer` colour (fresh snow → grass, packed snow → dry grass, frozen dirt → soil, plowed street → asphalt). Roof snow, frozen fountains and holiday lights switch off.
+- Ski runs show as mown grass strips with their signs; lifts keep running visibly when they're open for summer.
+- Switching seasons rebuilds the terrain colours only (no geometry change), so it costs one mesh colour update, not a reload.
+
+### 15.4 Hiking and bike trails
+- The trail tool gets a **kind**: ski run (as now), **hiking trail** or **bike trail**. Hiking and bike trails are narrower (2–4 m), can be painted both uphill and downhill, and can share ground with ski runs.
+- **Hiking trails** are rated by length and climb (easy / moderate / strenuous). Guests can walk them up or down, so a hike can start in the village with no lift. Viewpoints at the top add fun.
+- **Bike trails** are downhill-only, rated from slope like ski runs but with their own thresholds (green < 8°, blue < 14°, black < 20°, double black above), plus **features** you can drop on them (berms, jumps, rock gardens) that make the rating harder and the ride more fun.
+- A trail can be closed for summer or winter separately. Ski runs are closed in summer; hiking and bike trails are closed in winter.
+
+### 15.5 Summer lifts
+- Lifts in `data/lifts.json` get `summer: { runs, bikes }`. Chairs and gondolas run in summer; detachables and gondolas carry bikes; the magic carpet and T-bar don't run.
+- **Sightseeing rides**: a guest can ride a gondola or chair up and back down just for the view (a ride ticket priced separately from the bike park pass).
+- Summer lift hours default to 9:00–17:00 and are set in Operations. Lightning closures and breakdowns work as in winter.
+
+### 15.6 The lake
+- A new **Water** terrain tool in the village: dig a basin on lots you own (or the free base area) and it fills to a flat water level. Water is a new ground cover with its own nav rule (guests can't walk on it), and it freezes over in winter (shown as ice, and a skating area counts as a rink).
+- Lakeside amenities (object-based businesses, like the rink and tubing hill today): **beach** (needs sand next to water), **swim dock**, **boat rental dock** (kayaks, paddleboards, rowboats), and **fishing pier**. Each checks that it touches water and warns if not.
+- A small default lake is added to new games' free base area; existing saves get none (they can dig one).
+
+### 15.7 Summer guests
+- Summer uses its own archetype list in `data/guests.json` under `summer`: **family, hiker, casual rider, expert rider, sightseer, luxury, budget**. Riders have a bike skill (0–3) like ski skill; hikers have a fitness level that limits how strenuous a trail they choose.
+- Needs stay the same six, but their rates change with the season: warmth becomes **comfort** in summer (falls in heat, rain and storms; shade, the lake, cafés and indoor places restore it). The utility AI gains actions: hike a trail, ride a bike trail, sightsee on a lift, swim, rent a boat, fish, play mini golf.
+- Guests rent bikes like skis: a bike rental is any shop with the new bike rack/repair stand objects (the same rule that makes a rental room from ski racks).
+- Rendering: summer guests wear t-shirts and shorts in archetype colours, hikers carry packs, riders are drawn on bikes (instanced, same LOD scheme).
+
+### 15.8 Businesses, economy and content
+- Winter-only amenities (rink, tubing hill, terrain park) close in summer; the new lake amenities, **mini golf** and an **alpine slide** (a placeable mountain amenity with its own track) are summer-only. Buildings (hotels, food, shops, spa, bars) run all year.
+- New income lines: bike park passes, sightseeing rides, bike rentals, boat rentals, mini golf, alpine slide. New costs: trail crew (by trail length), lake upkeep. Snowmaking and grooming costs are winter-only.
+- Operations gets a **Summer** section: open for summer, lift hours, bike park day pass price, sightseeing price, summer pass price.
+- Content: about 30 summer objects (bike racks, repair stand, trail signs, picnic tables, sun loungers, umbrellas, kayak and paddleboard racks, flower boxes, a hammock, outdoor grills, a fire-pit ring), 2 new furnished starters (**Trailhead Bike Shop** and **Lakeside Boathouse Café**), sand and lawn ground covers, and 2 summer music cues.
+- Sound: birds and insects by day, crickets at dusk, rain and thunder, bike freewheels near trails, water lapping near the lake.
+
+### 15.9 Reports, overlays and UI
+- The summer report card shows profit, guests, hikes, bike laps, sightseeing rides, lake visits, rain and thunderstorm days, muddy closures, breakdowns, the rating start → end, and top complaints and praise. The Reports tab can switch between seasons and shows a year total.
+- The Conditions board shows hiking and bike trails (open, muddy, closed) in summer. New overlays: trail wetness and summer crowds.
+- The tutorial gets a short "Your first summer" set of steps the first time summer opens (paint a bike trail, open a lift for bikes, dig a lake, place a beach), skippable like the winter tutorial.
+
+### 15.10 Saves and tests
+- Saves gain the year calendar, summer weather, trail wetness and water. A winter-only save loads into the same winter day it was saved on; summer starts after its next season.
+- Unit tests (Vitest): the year calendar and shoulder skipping, the summer weather model, hike and bike ratings, wetness and mud closures, lightning closures, which lifts run in summer, bike rental detection, lake basin fill and water nav, lake amenity validation, summer guest decisions, summer economy lines, and a deterministic full-year run (winter then summer) with both reports.
+- Browser tests (Playwright): switch a game to summer, paint a bike trail, open a lift for bikes, dig a lake and place a beach, run to the end of summer, and check the report card; the reference scene in summer still fits the frame budget.

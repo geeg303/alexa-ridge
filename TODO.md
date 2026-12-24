@@ -56,13 +56,13 @@
 - Weather visuals are sky, fog, light and falling snow; snow depth doesn't change how the terrain looks yet.
 
 ## Known issues (M8)
-- The 60 fps target can't be measured on the build box: it has no graphics card the browser can use, so it draws in software at about 8 fps. The game's own work is about 2.5 ms a frame, so on a real GPU the graphics card decides. Open `?bench=1` on a real PC to see.
-- Sound has only been checked to run without errors; it needs a listen on real speakers to tune the mix.
+- ~~60 fps on the reference scene~~: confirmed on Gianna's PC (`?bench=1` holds 60 fps). The build box still draws in software at about 8 fps.
+- ~~Sound mix~~: checked on real speakers, sounds fine.
 - The tutorial's trail step only checks that a trail exists, not that it starts at a lift.
 - Guests are small at village zoom; there's no level of detail for far-away guests yet.
 
 ## Ideas for after M8 (not scheduled)
-- Summer season (hiking, mountain biking, lake), the stretch goal from the design.
+- ~~Summer season (hiking, mountain biking, lake)~~: planned as M9 (DESIGN.md section 15).
 - Snowcats and ski patrol as visible vehicles and staff; walking staff.
 - A level of detail for distant trees and guests; snow depth shown on the terrain.
 - Loans, land prices that rise with the resort, depreciation when selling.
