@@ -70,6 +70,9 @@
 - Fountains and string lights look the same in both seasons.
 - Summer balance is first-pass: the demo resort makes about $460k over a summer against about $1M in winter, and its small beach gets very crowded.
 
+## Next
+- M10: village expansion (DESIGN.md section 16): staff housing, lodging, restaurants and bars, building tools.
+
 ## Ideas for after M8 (not scheduled)
 - ~~Summer season (hiking, mountain biking, lake)~~: done in M9.
 - Snowcats and ski patrol as visible vehicles and staff; walking staff.
