@@ -2,7 +2,7 @@
 import { fbm, mulberry32 } from "./rng";
 
 /** Ground cover index into data/ground.json (append-only). */
-export const GROUND = { snow: 0, packed: 1, street: 2, gravel: 3, stone: 4, grass: 5, dirt: 6 } as const;
+export const GROUND = { snow: 0, packed: 1, street: 2, gravel: 3, stone: 4, grass: 5, dirt: 6, water: 7, sand: 8, lawn: 9 } as const;
 
 export interface Lot {
   id: number;

@@ -20,7 +20,14 @@ export interface Trail {
   snow: boolean; // snowmaking guns along it (placeholder until M7 weather)
   rating?: TrailRating["id"]; // player override; auto-rated otherwise
   closed?: boolean; // closed by the player (guests don't ski it); weather closures are separate (sim snow state)
+  /** M9: ski run (default), hiking trail (both directions, summer) or bike trail (downhill, summer) */
+  kind?: TrailKind;
+  /** M9 bike trails: built features (each makes the ride harder and more fun) */
+  features?: BikeFeature[];
 }
+export type TrailKind = "ski" | "hike" | "bike";
+export type BikeFeature = "berms" | "jumps" | "rocks";
+export const trailKind = (t: Pick<Trail, "kind">): TrailKind => t.kind ?? "ski";
 
 export interface TrailStats {
   length: number; // m along the centreline (horizontal)
@@ -102,8 +109,27 @@ export function ratingFor(world: World, effective: number): TrailRating["id"] {
   return world.catalog.trails.ratings[world.catalog.trails.ratings.length - 1].id;
 }
 
+/** M9: rating of a bike trail from its effective slope (p90 plus feature bonuses). */
+export function bikeRatingFor(world: World, effective: number): TrailRating["id"] {
+  const rs = world.catalog.trails.bike.ratings;
+  for (const r of rs) if (effective < r.maxSlope) return r.id;
+  return rs[rs.length - 1].id;
+}
+/** M9: rating of a hiking trail from its climb (top minus bottom) and length. */
+export function hikeRatingFor(world: World, climb: number, length: number): TrailRating["id"] {
+  const rs = world.catalog.trails.hike.ratings;
+  for (const r of rs) if (climb <= r.maxClimb && length <= r.maxLength) return r.id;
+  return rs[rs.length - 1].id;
+}
+/** Display name of a rating for a trail kind ("Easy flow", "Moderate"...). */
+export function ratingName(world: World, kind: TrailKind, id: TrailRating["id"]): string {
+  if (kind === "bike") return world.catalog.trails.bike.ratings.find((r) => r.id === id)?.name ?? id;
+  if (kind === "hike") return world.catalog.trails.hike.ratings.find((r) => r.id === id)?.name ?? id;
+  return world.catalog.rating(id).name;
+}
+
 /** Everything about a trail's shape on the terrain. */
-export function trailStats(world: World, t: Pick<Trail, "points" | "width" | "glade" | "rating">): TrailStats {
+export function trailStats(world: World, t: Pick<Trail, "points" | "width" | "glade" | "rating"> & Partial<Pick<Trail, "kind" | "features">>): TrailStats {
   const R = world.catalog.trails.rules;
   const h = (x: number, z: number) => world.heightAt(x, z);
   const samples = samplePolyline(t.points, 2);
@@ -127,7 +153,15 @@ export function trailStats(world: World, t: Pick<Trail, "points" | "width" | "gl
     climb = Math.max(climb, v - low);
   }
   const length = polyLength(t.points);
-  const auto = ratingFor(world, effective);
+  const kind = trailKind(t);
+  let auto: TrailRating["id"];
+  let eff = effective;
+  if (kind === "bike") {
+    const B = world.catalog.trails.bike;
+    eff = p90 + (t.features ?? []).reduce((s, f) => s + (B.featureBonus[f] ?? 0), 0);
+    auto = bikeRatingFor(world, eff);
+  } else if (kind === "hike") auto = hikeRatingFor(world, Math.abs(heights[0] - heights[heights.length - 1]), length);
+  else auto = ratingFor(world, effective);
   return {
     length,
     drop: heights[0] - heights[heights.length - 1],
@@ -135,7 +169,7 @@ export function trailStats(world: World, t: Pick<Trail, "points" | "width" | "gl
     bottomH: heights[heights.length - 1],
     p90,
     maxSlope: Math.max(0, ...slopes),
-    effective,
+    effective: eff,
     auto,
     rating: t.rating ?? auto,
     climb,
@@ -162,12 +196,15 @@ export function clearingCost(world: World, stats: Pick<TrailStats, "area" | "for
   return Math.round((stats.area * perM2) / 10) * 10;
 }
 
-export function nextTrailName(world: World): string {
+export function nextTrailName(world: World, kind: TrailKind = "ski"): string {
   const used = new Set([...world.trails.values()].map((t) => t.name));
-  for (const n of world.catalog.trails.names) if (!used.has(n)) return n;
+  const T = world.catalog.trails;
+  const names = kind === "bike" ? T.bike.names : kind === "hike" ? T.hike.names : T.names;
+  for (const n of names) if (!used.has(n)) return n;
+  const base = kind === "bike" ? "Bike trail" : kind === "hike" ? "Hiking trail" : "Run";
   let i = 2;
-  while (used.has(`Run ${i}`)) i++;
-  return `Run ${i}`;
+  while (used.has(`${base} ${i}`)) i++;
+  return `${base} ${i}`;
 }
 
 /** Thin a painted stroke: drop points closer than `min` m to the previous kept one (keeps the last point). */
@@ -186,10 +223,13 @@ export interface TrailOpts {
   width: number;
   glade?: boolean;
   name?: string;
+  kind?: TrailKind; // M9 (default ski)
 }
 
 /** Cut a new trail along the painted points. Drawn uphill? It's flipped so it always runs top to bottom. */
 export function planTrail(world: World, points: P2[], opts: TrailOpts): Plan & { trail?: Trail; stats?: TrailStats } {
+  const kind = opts.kind ?? "ski";
+  if (kind !== "ski") return planSummerTrail(world, points, { ...opts, kind });
   const R = world.catalog.trails.rules;
   const pts = simplifyStroke(points);
   if (pts.length < 2) return empty(["Drag down the mountain to paint a trail."]);
@@ -218,16 +258,56 @@ export function planTrail(world: World, points: P2[], opts: TrailOpts): Plan & {
   };
 }
 
+/** What a hiking or bike trail costs to build: clearing its corridor plus trail work per metre (bike features extra). */
+export function summerTrailCost(world: World, t: Pick<Trail, "kind" | "features" | "glade">, stats: Pick<TrailStats, "area" | "forest" | "length">): number {
+  const T = world.catalog.trails;
+  const kind = t.kind === "bike" ? "bike" : "hike";
+  let c = clearingCost(world, stats, true) + stats.length * T[kind].buildPerM;
+  if (kind === "bike") for (const f of t.features ?? []) c += (T.bike.featureCost[f] ?? 0) * (stats.length / 100);
+  return Math.round(c / 10) * 10;
+}
+
+/** M9: a hiking or bike trail. Both are stored top to bottom (guests hike them either way; bikes ride them down). */
+function planSummerTrail(world: World, points: P2[], opts: TrailOpts & { kind: "hike" | "bike" }): Plan & { trail?: Trail; stats?: TrailStats } {
+  const D = world.catalog.trails[opts.kind];
+  const what = opts.kind === "bike" ? "Bike trails" : "Hiking trails";
+  const pts = simplifyStroke(points, 4);
+  if (pts.length < 2) return empty([`Drag across the mountain to paint a ${opts.kind === "bike" ? "bike" : "hiking"} trail.`]);
+  if (opts.width < D.minWidth || opts.width > D.maxWidth) return empty([`${what} are ${D.minWidth}-${D.maxWidth} m wide.`]);
+  for (const s of samplePolyline(pts, 4)) {
+    const why = skiableAt(world, s.x, s.z);
+    if (why) return empty([why]);
+  }
+  if (world.heightAt(pts[0].x, pts[0].z) < world.heightAt(pts[pts.length - 1].x, pts[pts.length - 1].z)) pts.reverse();
+  const draft: Trail = { id: world.peekId("t"), name: opts.name ?? nextTrailName(world, opts.kind), points: pts, width: opts.width, glade: true, groom: false, snow: false, kind: opts.kind };
+  const stats = trailStats(world, draft);
+  const issues: string[] = [];
+  if (stats.length < D.minLength) issues.push(`Too short: ${what.toLowerCase()} need at least ${D.minLength} m (this one is ${Math.round(stats.length)} m).`);
+  else if (opts.kind === "bike" && stats.drop < world.catalog.trails.bike.minDrop) issues.push(`Too flat: it only drops ${Math.max(0, Math.round(stats.drop))} m. Bike trails run downhill.`);
+  if (issues.length) return { ...empty(issues), trail: draft, stats };
+  const cost = summerTrailCost(world, draft, stats);
+  const trail: Trail = { ...draft, id: world.newId("t") };
+  return {
+    cmd: diffCommand(`Build ${opts.kind === "bike" ? "bike" : "hiking"} trail ${trail.name} (${Math.round(stats.length)} m)`, cost, [], { trails: new Map([[trail.id, [undefined, trail]]]) }),
+    cost,
+    issues: [],
+    newWalls: [],
+    newFloors: [],
+    trail,
+    stats,
+  };
+}
+
 /** Remove a trail. Clearing and snowmaking are refunded in full for now (depreciation comes with the economy in M6). */
 export function planSellTrail(world: World, id: string): Plan {
   const t = world.trails.get(id);
   if (!t) return empty(["No trail there."]);
   const st = trailStats(world, t);
-  const refund = clearingCost(world, st, t.glade) + (t.snow ? st.guns * world.catalog.trails.costs.snowGun : 0);
+  const refund = trailKind(t) !== "ski" ? summerTrailCost(world, t, st) : clearingCost(world, st, t.glade) + (t.snow ? st.guns * world.catalog.trails.costs.snowGun : 0);
   return { cmd: diffCommand(`Close trail ${t.name}`, -refund, [], { trails: new Map([[id, [t, undefined]]]) }), cost: -refund, issues: [], newWalls: [], newFloors: [] };
 }
 
-export type TrailChange = Partial<Pick<Trail, "name" | "groom" | "snow" | "closed">> & { rating?: TrailRating["id"] | null };
+export type TrailChange = Partial<Pick<Trail, "name" | "groom" | "snow" | "closed" | "features">> & { rating?: TrailRating["id"] | null };
 
 /** Rename, re-sign (override the rating, or null for automatic), and switch grooming or snowmaking on and off. */
 export function planTrailSettings(world: World, id: string, change: TrailChange): Plan {
@@ -240,6 +320,13 @@ export function planTrailSettings(world: World, id: string, change: TrailChange)
     after.name = nm;
   }
   if (change.groom !== undefined) after.groom = change.groom;
+  if (change.features !== undefined) {
+    if (trailKind(t) !== "bike") return empty(["Only bike trails have features."]);
+    const order = ["berms", "jumps", "rocks"] as const;
+    const fs = order.filter((f) => change.features!.includes(f));
+    if (fs.length) after.features = [...fs];
+    else delete after.features;
+  }
   if (change.snow !== undefined) after.snow = change.snow;
   if (change.closed !== undefined) {
     if (change.closed) after.closed = true;
@@ -252,8 +339,12 @@ export function planTrailSettings(world: World, id: string, change: TrailChange)
   if (JSON.stringify(after) === JSON.stringify(t)) return empty(["No change."]);
   let cost = 0;
   if (after.snow !== t.snow) cost = (after.snow ? 1 : -1) * trailStats(world, t).guns * world.catalog.trails.costs.snowGun;
+  if (change.features !== undefined) {
+    const st = trailStats(world, t);
+    cost = summerTrailCost(world, after, st) - summerTrailCost(world, t, st);
+  }
   const label =
-    change.closed !== undefined ? `${after.closed ? "Close" : "Open"} ${t.name}` : change.snow !== undefined ? `${after.snow ? "Add" : "Remove"} snowmaking: ${t.name}` : change.groom !== undefined ? `${after.groom ? "Groom" : "Stop grooming"} ${t.name}` : change.rating !== undefined ? `Re-sign ${t.name}` : `Rename ${t.name}`;
+    change.closed !== undefined ? `${after.closed ? "Close" : "Open"} ${t.name}` : change.features !== undefined ? `Trail features: ${t.name}` : change.snow !== undefined ? `${after.snow ? "Add" : "Remove"} snowmaking: ${t.name}` : change.groom !== undefined ? `${after.groom ? "Groom" : "Stop grooming"} ${t.name}` : change.rating !== undefined ? `Re-sign ${t.name}` : `Rename ${t.name}`;
   return { cmd: diffCommand(label, cost, [], { trails: new Map([[id, [t, after]]]) }), cost, issues: [], newWalls: [], newFloors: [] };
 }
 

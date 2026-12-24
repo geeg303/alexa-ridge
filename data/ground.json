@@ -1,12 +1,115 @@
 {
   "$comment": "Terrain paint (ground cover). ids are stored per tile as indexes into this list, so only append.",
   "ground": [
-    { "id": "snow", "name": "Fresh snow", "color": "#f6f8fc", "alt": "#e6edf7", "price": 1 },
-    { "id": "packed", "name": "Packed snow", "color": "#e3e2df", "alt": "#d6d3cc", "price": 1 },
-    { "id": "street", "name": "Plowed street", "color": "#ddd8cf", "alt": "#cfc8bc", "price": 2 },
-    { "id": "gravel", "name": "Gravel", "color": "#a59d90", "alt": "#958d80", "price": 2 },
-    { "id": "stone", "name": "Rock", "color": "#8f8b85", "alt": "#7b7771", "price": 3 },
-    { "id": "grass", "name": "Winter grass", "color": "#9aa274", "alt": "#8a9266", "price": 2 },
-    { "id": "dirt", "name": "Frozen dirt", "color": "#8a6f55", "alt": "#7a6049", "price": 1 }
+    {
+      "id": "snow",
+      "name": "Fresh snow",
+      "color": "#f6f8fc",
+      "alt": "#e6edf7",
+      "price": 1,
+      "summer": {
+        "color": "#86a95a",
+        "alt": "#7a9d50",
+        "name": "Meadow"
+      }
+    },
+    {
+      "id": "packed",
+      "name": "Packed snow",
+      "color": "#e3e2df",
+      "alt": "#d6d3cc",
+      "price": 1,
+      "summer": {
+        "color": "#a9a66e",
+        "alt": "#9d9a62",
+        "name": "Dry grass"
+      }
+    },
+    {
+      "id": "street",
+      "name": "Plowed street",
+      "color": "#ddd8cf",
+      "alt": "#cfc8bc",
+      "price": 2,
+      "summer": {
+        "color": "#77736d",
+        "alt": "#6b6761",
+        "name": "Asphalt"
+      }
+    },
+    {
+      "id": "gravel",
+      "name": "Gravel",
+      "color": "#a59d90",
+      "alt": "#958d80",
+      "price": 2
+    },
+    {
+      "id": "stone",
+      "name": "Rock",
+      "color": "#8f8b85",
+      "alt": "#7b7771",
+      "price": 3
+    },
+    {
+      "id": "grass",
+      "name": "Winter grass",
+      "color": "#9aa274",
+      "alt": "#8a9266",
+      "price": 2,
+      "summer": {
+        "color": "#6f9a45",
+        "alt": "#638e3b",
+        "name": "Summer grass"
+      }
+    },
+    {
+      "id": "dirt",
+      "name": "Frozen dirt",
+      "color": "#8a6f55",
+      "alt": "#7a6049",
+      "price": 1,
+      "summer": {
+        "color": "#8a6a4a",
+        "alt": "#7b5c3e",
+        "name": "Soil"
+      }
+    },
+    {
+      "id": "water",
+      "name": "Water",
+      "color": "#c9dcea",
+      "alt": "#bcd2e4",
+      "price": 12,
+      "summer": {
+        "color": "#3f7fa8",
+        "alt": "#3a77a0",
+        "name": "Lake"
+      },
+      "blocked": true,
+      "tool": "water"
+    },
+    {
+      "id": "sand",
+      "name": "Sand",
+      "color": "#e9e1cf",
+      "alt": "#ddd4bf",
+      "price": 3,
+      "summer": {
+        "color": "#e4cf98",
+        "alt": "#d8c189"
+      }
+    },
+    {
+      "id": "lawn",
+      "name": "Lawn",
+      "color": "#e8ece6",
+      "alt": "#dde3da",
+      "price": 2,
+      "summer": {
+        "color": "#5f9a3c",
+        "alt": "#568f35"
+      }
+    }
   ]
 }

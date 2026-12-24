@@ -19,6 +19,8 @@ export const CAPABILITIES = [
   "toilet", "shower", "bath", "locker", "boot-dry", "ski-rack", "rent-skis", "rent-boots", "tune", "sauna", "massage", "hot-tub",
   "pool", "storage", "staff", "desk", "wardrobe", "tv", "games", "fire", "light", "decor", "bench", "luggage", "info",
   "skating", "tubing", "park", "shuttle", "events",
+  // M9 summer
+  "rent-bikes", "bike-repair", "bike-rack", "beach", "swim", "boats", "fishing", "minigolf", "alpine-slide", "shade", "picnic",
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 

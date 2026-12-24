@@ -95,6 +95,10 @@ export interface BusinessDef {
   public: boolean;
   /** set false for quick-stop businesses where guests don't expect a restroom (default: same as public) */
   restroom?: boolean;
+  /** M9: only operates in this season (absent = all year) */
+  season?: "winter" | "summer";
+  /** M9 object-based: one of its objects must be within 2 tiles of water (the lake) */
+  needsWater?: boolean;
   price: { unit: string; base: number; min: number; max: number } | null;
   hours: [number, number];
   staff: { role: string; base: number; perRooms?: { type: string; every: number } }[];
@@ -124,6 +128,8 @@ export interface LiftDef {
   upkeep: number; // per day (charged from M6)
   station: [number, number]; // width across the line, depth along it (m)
   colors: { station: string; cable: string; carrier: string; tower: string };
+  /** M9: runs in summer (sightseeing), and carries bikes */
+  summer?: { runs: boolean; bikes: boolean };
 }
 export interface TrailRating {
   id: "green" | "blue" | "black" | "double";
@@ -149,8 +155,45 @@ export interface TrailData {
   costs: { clearOpen: number; clearForest: number; snowGun: number; snowGunSpacing: number; groomPerM2: number };
   widths: number[];
   names: string[];
+  /** M9 bike trails: rated like ski runs from the p90 slope, with their own thresholds; features add to the slope */
+  bike: {
+    ratings: { id: TrailRating["id"]; name: string; maxSlope: number }[];
+    featureBonus: Record<"berms" | "jumps" | "rocks", number>; // degrees added to the effective slope
+    featureFun: Record<"berms" | "jumps" | "rocks", number>; // extra fun per lap
+    featureCost: Record<"berms" | "jumps" | "rocks", number>; // per 100 m
+    widths: number[];
+    minWidth: number;
+    maxWidth: number;
+    minLength: number;
+    minDrop: number;
+    buildPerM: number;
+    names: string[];
+  };
+  /** M9 hiking trails: rated by length and climb */
+  hike: {
+    ratings: { id: TrailRating["id"]; name: string; maxClimb: number; maxLength: number }[];
+    widths: number[];
+    minWidth: number;
+    maxWidth: number;
+    minLength: number;
+    buildPerM: number;
+    names: string[];
+  };
 }
+/** "warmth" is shown as Comfort in summer (heat, rain and storms lower it; shade, the lake and indoors restore it). */
 export type NeedId = "energy" | "hunger" | "warmth" | "fun" | "bathroom" | "shopping";
+/** M9 summer guest types. `does` = what they come for: hike, bike, sightsee, lake, play (mini golf, alpine slide). */
+export interface SummerArchetype {
+  id: "sfamily" | "hiker" | "rider" | "expertRider" | "sightseer" | "sluxury" | "sbudget";
+  name: string;
+  share: number;
+  skill: [number, number, number, number]; // riders: bike rating; others: hiking fitness (green, blue, black, -)
+  budget: 0 | 1 | 2;
+  gear: number; // chance they need to rent a bike (riders only)
+  does: ("hike" | "bike" | "sightsee" | "lake" | "play")[];
+  likes: string[];
+  jacket: string; // shirt colour
+}
 export interface Archetype {
   id: "family" | "beginner" | "intermediate" | "expert" | "luxury" | "budget";
   name: string;
@@ -169,6 +212,15 @@ export interface GuestData {
   walkSpeed: number;
   skiSpeed: [number, number, number, number];
   pace: { snow: number; packed: number; street: number; path: number; inside: number };
+  /** M9 summer guests */
+  summer: {
+    archetypes: SummerArchetype[];
+    /** replaces needs.decayPerMinute entries in summer (warmth = comfort) */
+    decayPerMinute: Partial<Record<NeedId, Record<string, number>>>;
+    bikeSpeed: [number, number, number, number]; // m/s down bike trails by rating
+    hikeSpeed: number; // m/s along hiking trails (horizontal)
+    grassPace: number; // walking pace on open ground in summer (snow pace in winter)
+  };
 }
 export interface EconomyData {
   day: { open: number; close: number; liftsOpen: number; liftsClose: number; dayVisitorsLeave: [number, number] };
@@ -190,10 +242,34 @@ export interface EconomyData {
   rating: { start: number; ema: number };
   upkeep: { perFloorM2: number; snowGunPerDay: number; parkingFee: number };
   prices: { fallbackTicket: number };
+  /** M9 summer economy */
+  summer: {
+    arrivals: { base: number; perStar: number; perLift: number; perTrail: number; perLake: number; mult: number };
+    trailCrewPerM: number; // daily, per metre of hiking and bike trail
+    lakeUpkeepPerTile: number; // daily, per water tile
+    offSeason: { buildings: number; lifts: number; days: number }; // share of daily upkeep charged per closed day, and how many days
+    offSeasonLiftCare: [number, number, number]; // lift condition regained over the off-season by maintenance level
+  };
 }
-export type WeatherKindId = "clear" | "cloudy" | "snow" | "storm" | "warm";
+export type WeatherKindId = "clear" | "cloudy" | "snow" | "storm" | "warm" | "rain" | "thunder" | "heat";
 export interface WeatherData {
   season: { start: string; length: number; months: string[] };
+  /** M9 summer: its own calendar, Markov model and temperatures; trail wetness; lightning; prices */
+  summer: {
+    season: { start: string; length: number; months: string[] };
+    transitions: Partial<Record<WeatherKindId, Partial<Record<WeatherKindId, number>>>>;
+    monthTemp: Record<string, [number, number]>;
+    heatBonus: number;
+    lateCooling: number; // deg per day over the last 30% of summer
+    rain: Partial<Record<WeatherKindId, [number, number]>>; // mm
+    wind: Partial<Record<WeatherKindId, [number, number]>>;
+    arrivals: Partial<Record<WeatherKindId, number>>;
+    comfortDecay: Partial<Record<WeatherKindId, number>>; // multiplier on the outdoor comfort (warmth) decay
+    wet: { perMm: number; dryPerDay: number; dryPerDegree: number; bikeCloseAt: number; hikeCloseAt: number };
+    lightning: { from: number; to: number }; // minutes of the day chairs and gondolas stop on thunder days
+    prices: { bikePass: [number, number, number]; sightseeing: [number, number, number]; summerPass: [number, number, number] }; // default, min, max
+    summerPassBuyers: number; // share of the winter pass formula
+  };
   kinds: Record<WeatherKindId, { name: string; icon: string; arrivals: number; warmthDecay: number }>;
   transitions: Record<WeatherKindId, Record<WeatherKindId, number>>;
   monthTemp: Record<string, [number, number]>;
@@ -281,6 +357,12 @@ export interface GroundDef {
   color: string;
   alt: string;
   price: number;
+  /** M9: colours in summer (absent = same all year) */
+  summer?: { color: string; alt: string; name?: string };
+  /** M9: guests can't walk on it (water) */
+  blocked?: boolean;
+  /** M9: only placed by the Water tool, not the ground paint brush */
+  tool?: "water";
 }
 
 export interface CatalogData {
@@ -533,6 +615,24 @@ export function validateCatalog(c: Catalog): string[] {
     if (Math.abs(t - 1) > 0.001) errs.push(`weather transitions from ${k} add up to ${t}, not 1`);
   }
   if (c.weather.season.months.length * 31 < c.weather.season.length) errs.push("weather: season longer than its months");
+  // M9 summer
+  const sw = c.weather.summer;
+  for (const [k, row] of Object.entries(sw.transitions)) {
+    const t = Object.values(row ?? {}).reduce((a, b) => a + (b ?? 0), 0);
+    if (Math.abs(t - 1) > 0.001) errs.push(`summer weather transitions from ${k} add up to ${t}, not 1`);
+    for (const to of Object.keys(row ?? {})) if (!(to in c.weather.kinds)) errs.push(`summer weather: unknown kind ${to}`);
+  }
+  if (sw.season.months.length * 31 < sw.season.length) errs.push("summer: season longer than its months");
+  for (const m of sw.season.months) if (!sw.monthTemp[m]) errs.push(`summer: no temperatures for ${m}`);
+  const sshare = c.guests.summer.archetypes.reduce((t, a) => t + a.share, 0);
+  if (Math.abs(sshare - 1) > 0.001) errs.push(`summer guest shares add up to ${sshare}, not 1`);
+  for (const a of c.guests.summer.archetypes) {
+    if (Math.abs(a.skill.reduce((t, v) => t + v, 0) - 1) > 0.001) errs.push(`summer archetype ${a.id}: skill chances must add up to 1`);
+    if (!HEX.test(a.jacket)) errs.push(`summer archetype ${a.id}: shirt colour`);
+  }
+  for (const g of c.ground) if (g.summer && (!HEX.test(g.summer.color) || !HEX.test(g.summer.alt))) errs.push(`ground ${g.id}: summer colours`);
+  for (const r2 of [c.trails.bike.ratings]) for (let i = 1; i < r2.length; i++) if (!(r2[i].maxSlope > r2[i - 1].maxSlope)) errs.push("bike ratings must get steeper in order");
+  if (new Set([...c.trails.bike.names, ...c.trails.hike.names]).size !== c.trails.bike.names.length + c.trails.hike.names.length) errs.push("bike/hike trails: duplicate names");
   if (c.guests.names.length < 20 || c.guests.surnames.length < 10) errs.push("guests: need more names");
   if (new Set(c.trails.names).size !== c.trails.names.length) errs.push("trails: duplicate names");
   for (const p of c.paths) if (![p.color, p.alt, p.edge].every((v) => HEX.test(v)) || !(p.price > 0)) errs.push(`path ${p.id}: colours/price`);

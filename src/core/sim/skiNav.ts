@@ -166,7 +166,7 @@ export function buildSkiGraph(world: World): SkiGraph {
     nodes.set(`lift:${l.id}:base`, { x: l.base.x, y: h(l.base.x, l.base.z), z: l.base.z });
     nodes.set(`lift:${l.id}:top`, { x: l.top.x, y: h(l.top.x, l.top.z), z: l.top.z });
   }
-  for (const t of [...world.trails.values()].sort((a, b) => (a.id < b.id ? -1 : 1))) {
+  for (const t of [...world.trails.values()].filter((x) => x.kind !== "hike").sort((a, b) => (a.id < b.id ? -1 : 1))) {
     const st = net.stats.get(t.id)!;
     const samples = samplePolyline(t.points, 2).map((s) => ({ x: s.x, z: s.z, y: h(s.x, s.z), d: s.d }));
     const end = t.points[t.points.length - 1];

@@ -11,6 +11,9 @@ const SKY: Record<WeatherKind, string> = {
   snow: "#c3c8ce",
   storm: "#666e78",
   warm: "#e2d3ae",
+  rain: "#9aa6b2",
+  thunder: "#5c6470",
+  heat: "#d9dfe6",
 };
 const FOG: Record<WeatherKind, string> = {
   clear: "#cfe0f0",
@@ -18,13 +21,16 @@ const FOG: Record<WeatherKind, string> = {
   snow: "#ced3d8",
   storm: "#79818a",
   warm: "#ecdfc2",
+  rain: "#aab4be",
+  thunder: "#6f7781",
+  heat: "#e6e6dc",
 };
 /** Sun strength relative to a clear midday. */
-const SUN_K: Record<WeatherKind, number> = { clear: 1, cloudy: 0.55, snow: 0.35, storm: 0.14, warm: 1.05 };
+const SUN_K: Record<WeatherKind, number> = { clear: 1, cloudy: 0.55, snow: 0.35, storm: 0.14, warm: 1.05, rain: 0.3, thunder: 0.18, heat: 1.1 };
 /** Sky (hemisphere) light strength relative to a clear midday. */
-const HEMI_K: Record<WeatherKind, number> = { clear: 1, cloudy: 0.95, snow: 0.9, storm: 0.72, warm: 1 };
+const HEMI_K: Record<WeatherKind, number> = { clear: 1, cloudy: 0.95, snow: 0.9, storm: 0.72, warm: 1, rain: 0.85, thunder: 0.75, heat: 1 };
 /** Fog thickness relative to clear (fog distances are divided by this). */
-const FOG_K: Record<WeatherKind, number> = { clear: 1, cloudy: 1.25, snow: 2, storm: 3.6, warm: 0.95 };
+const FOG_K: Record<WeatherKind, number> = { clear: 1, cloudy: 1.25, snow: 2, storm: 3.6, warm: 0.95, rain: 1.8, thunder: 2.4, heat: 1.2 };
 
 const NIGHT_SKY = "#1b2638";
 const NIGHT_FOG = "#243046";

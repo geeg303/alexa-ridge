@@ -4,7 +4,7 @@
     {"id": "kitchen", "name": "Kitchen", "needs": [["cook"]], "wants": ["fridge", "sink", "prep", "dishwash", "light"], "priority": 85, "hint": "a stove or range"},
     {"id": "bar", "name": "Bar", "needs": [["bar"]], "wants": ["seat", "table", "light", "decor", "fire"], "priority": 80, "hint": "a bar counter"},
     {"id": "spa", "name": "Spa room", "needs": [["sauna"], ["massage"], ["hot-tub"], ["pool"]], "wants": ["bench", "shower", "decor", "light"], "priority": 75, "hint": "a sauna, massage table, hot tub or pool"},
-    {"id": "rental", "name": "Rental shop", "needs": [["rent-skis"], ["rent-boots"], ["tune"]], "wants": ["register", "tune", "ski-rack", "bench", "light"], "priority": 72, "hint": "a ski or boot rental counter, or a tuning bench"},
+    {"id": "rental", "name": "Rental shop", "needs": [["rent-skis"], ["rent-boots"], ["tune"], ["rent-bikes"]], "wants": ["register", "tune", "ski-rack", "bench", "light"], "priority": 72, "hint": "a ski, boot or bike rental counter, or a tuning bench"},
     {"id": "retail", "name": "Retail floor", "needs": [["register", "display"]], "wants": ["light", "decor", "seat"], "priority": 70, "hint": "a cash register and a display"},
     {"id": "restroom", "name": "Restroom", "needs": [["toilet"]], "wants": ["sink", "light"], "priority": 65, "hint": "a toilet"},
     {"id": "locker", "name": "Locker room", "needs": [["locker"]], "wants": ["bench", "boot-dry", "ski-rack", "shower", "light"], "priority": 52, "hint": "lockers"},

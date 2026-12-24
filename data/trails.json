@@ -1,9 +1,33 @@
 {
   "ratings": [
-    { "id": "green", "name": "Easy", "maxSlope": 15, "sign": "circle", "color": "#2f9e44" },
-    { "id": "blue", "name": "Intermediate", "maxSlope": 25, "sign": "square", "color": "#1c64c8" },
-    { "id": "black", "name": "Advanced", "maxSlope": 35, "sign": "diamond", "color": "#1d1d1f" },
-    { "id": "double", "name": "Expert", "maxSlope": 90, "sign": "double-diamond", "color": "#1d1d1f" }
+    {
+      "id": "green",
+      "name": "Easy",
+      "maxSlope": 15,
+      "sign": "circle",
+      "color": "#2f9e44"
+    },
+    {
+      "id": "blue",
+      "name": "Intermediate",
+      "maxSlope": 25,
+      "sign": "square",
+      "color": "#1c64c8"
+    },
+    {
+      "id": "black",
+      "name": "Advanced",
+      "maxSlope": 35,
+      "sign": "diamond",
+      "color": "#1d1d1f"
+    },
+    {
+      "id": "double",
+      "name": "Expert",
+      "maxSlope": 90,
+      "sign": "double-diamond",
+      "color": "#1d1d1f"
+    }
   ],
   "rules": {
     "percentile": 90,
@@ -24,10 +48,156 @@
     "snowGunSpacing": 40,
     "groomPerM2": 0.02
   },
-  "widths": [8, 12, 20, 30],
+  "widths": [
+    8,
+    12,
+    20,
+    30
+  ],
   "names": [
-    "Edelweiss", "Fox Run", "Lone Pine", "Avalanche Alley", "Bluebird", "Powder Keg", "Snowbell", "Gunbarrel", "Larch Glade", "Marmot",
-    "Corduroy", "Tannenbaum", "Eagle's Nest", "Ptarmigan", "Rusty Spur", "Alpenglow", "Bear Trap", "Cloud Nine", "Elk Meadow", "Gentian",
-    "Hare Hollow", "Ibex", "Jägerweg", "Kingfisher", "Lynx", "Moonshine", "North Face", "Old Mill", "Pfeffer", "Quicksilver"
-  ]
+    "Edelweiss",
+    "Fox Run",
+    "Lone Pine",
+    "Avalanche Alley",
+    "Bluebird",
+    "Powder Keg",
+    "Snowbell",
+    "Gunbarrel",
+    "Larch Glade",
+    "Marmot",
+    "Corduroy",
+    "Tannenbaum",
+    "Eagle's Nest",
+    "Ptarmigan",
+    "Rusty Spur",
+    "Alpenglow",
+    "Bear Trap",
+    "Cloud Nine",
+    "Elk Meadow",
+    "Gentian",
+    "Hare Hollow",
+    "Ibex",
+    "Jägerweg",
+    "Kingfisher",
+    "Lynx",
+    "Moonshine",
+    "North Face",
+    "Old Mill",
+    "Pfeffer",
+    "Quicksilver"
+  ],
+  "bike": {
+    "ratings": [
+      {
+        "id": "green",
+        "name": "Easy flow",
+        "maxSlope": 8
+      },
+      {
+        "id": "blue",
+        "name": "Intermediate",
+        "maxSlope": 14
+      },
+      {
+        "id": "black",
+        "name": "Difficult",
+        "maxSlope": 20
+      },
+      {
+        "id": "double",
+        "name": "Pro line",
+        "maxSlope": 90
+      }
+    ],
+    "featureBonus": {
+      "berms": 1,
+      "jumps": 4,
+      "rocks": 5
+    },
+    "featureFun": {
+      "berms": 3,
+      "jumps": 6,
+      "rocks": 4
+    },
+    "featureCost": {
+      "berms": 800,
+      "jumps": 1500,
+      "rocks": 1000
+    },
+    "widths": [
+      2,
+      3,
+      4
+    ],
+    "minWidth": 1.5,
+    "maxWidth": 5,
+    "minLength": 150,
+    "minDrop": 20,
+    "buildPerM": 18,
+    "names": [
+      "Switchback Alley",
+      "Root Canal",
+      "Marmot Flow",
+      "Hero Dirt",
+      "Pinecone Plunge",
+      "Larch Line",
+      "Bunny Hop",
+      "Berm Appetit",
+      "Granite Garden",
+      "Velvet Ribbon",
+      "Thunder Gully",
+      "Huckleberry",
+      "Dusty Trail",
+      "Ridge Rocket",
+      "Corkscrew"
+    ]
+  },
+  "hike": {
+    "ratings": [
+      {
+        "id": "green",
+        "name": "Easy",
+        "maxClimb": 80,
+        "maxLength": 1500
+      },
+      {
+        "id": "blue",
+        "name": "Moderate",
+        "maxClimb": 250,
+        "maxLength": 3500
+      },
+      {
+        "id": "black",
+        "name": "Strenuous",
+        "maxClimb": 100000,
+        "maxLength": 1000000
+      }
+    ],
+    "widths": [
+      2,
+      3,
+      4
+    ],
+    "minWidth": 1.5,
+    "maxWidth": 5,
+    "minLength": 120,
+    "buildPerM": 8,
+    "names": [
+      "Alpine Meadow Loop",
+      "Eagle's View",
+      "Wildflower Way",
+      "Summit Path",
+      "Cascade Walk",
+      "Marmot Ridge",
+      "Old Shepherd's Trail",
+      "Larkspur Loop",
+      "Glacier View",
+      "Sunrise Point",
+      "Juniper Path",
+      "Edelweiss Climb",
+      "Bluebell Walk",
+      "Hidden Lake Trail",
+      "Cowbell Pass"
+    ]
+  }
 }
