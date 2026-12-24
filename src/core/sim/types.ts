@@ -4,6 +4,9 @@
 import type { NeedId } from "../catalog";
 
 export type ArchetypeId = "family" | "beginner" | "intermediate" | "expert" | "luxury" | "budget";
+/** M9 summer guests: what they mostly came for decides their activities (see sim.ts decide). */
+export type SummerArchetypeId = "sfamily" | "hiker" | "rider" | "expertRider" | "sightseer" | "sluxury" | "sbudget";
+export type SeasonKind = "winter" | "summer";
 export type Skill = 0 | 1 | 2 | 3; // the hardest rating they ski: 0 green, 1 blue, 2 black, 3 double black
 export type Needs = Record<NeedId, number>; // each 0..100, 100 = fully satisfied
 
@@ -22,6 +25,9 @@ export type Activity =
   | { k: "ski"; trail: string; d: number; lane: number }
   /** carpet with no trail: sliding back down the carpet line, t = 1 at the top .. 0 at the bottom */
   | { k: "slide"; lift: string; t: number }
+  /** M9 summer: walking a hiking trail; d = metres from its top (0) to its bottom (length); dir -1 = uphill, +1 = downhill.
+   *  `out` = still on the way out (an out-and-back hike turns round at the far end). */
+  | { k: "hike"; trail: string; d: number; dir: -1 | 1; out: boolean }
   | { k: "idle"; until: number }
   | { k: "sleep" }
   | { k: "gone" };
@@ -43,7 +49,9 @@ export interface Thought {
 export interface Guest {
   id: number;
   name: string;
-  arch: ArchetypeId;
+  /** winter archetypes (data/guests.json archetypes) or summer ones (guests.json summer.archetypes) */
+  arch: ArchetypeId | SummerArchetypeId;
+  /** winter: the hardest ski rating; summer riders: the hardest bike rating; hikers: fitness (0 easy .. 2 strenuous) */
   skill: Skill;
   budget: 0 | 1 | 2;
   /** day visitors leave in the evening; lodgers sleep in their room and stay `nightsLeft` more nights */
@@ -51,8 +59,8 @@ export interface Guest {
   needs: Needs;
   sat: number; // 0..100 running satisfaction
   spent: number;
-  ticket: boolean;
-  gear: boolean; // has skis (own or rented)
+  ticket: boolean; // winter: lift ticket; summer: bike park or sightseeing ticket
+  gear: boolean; // has skis (own or rented); summer riders: has a bike
   arrived: { x: number; y: number }; // where they came in (parking / shuttle / entrance), and leave from
   act: Activity;
   /** position: ground/building nav node when in the village (mountain: -1) */
@@ -93,6 +101,12 @@ export interface DayLedger {
   rides: number;
   /** M7: the day's weather and snow (copied from SimState.weather at the end of the day) */
   weather?: WeatherKind;
+  season?: SeasonKind; // M9: which season the day belonged to (absent = winter)
+  /** M9 summer activity counts */
+  hikes?: number;
+  bikeLaps?: number;
+  sightseeing?: number;
+  lakeVisits?: number;
   tempHigh?: number;
   snowfall?: number; // cm of new snow that day
   breakdowns?: number;
@@ -104,12 +118,16 @@ export interface DayLedger {
 }
 
 // ---------------------------------------------------------------- M7: weather, snow, operations, seasons
-export type WeatherKind = "clear" | "cloudy" | "snow" | "storm" | "warm";
+/** Winter: clear, cloudy, snow, storm, warm (spell). Summer (M9): clear, cloudy, rain, thunder (thunderstorm), heat (wave). */
+export type WeatherKind = "clear" | "cloudy" | "snow" | "storm" | "warm" | "rain" | "thunder" | "heat";
+export const SUMMER_KINDS: WeatherKind[] = ["clear", "cloudy", "rain", "thunder", "heat"];
+export const WINTER_KINDS: WeatherKind[] = ["clear", "cloudy", "snow", "storm", "warm"];
 export interface WeatherDay {
   kind: WeatherKind;
   tempHigh: number; // deg C
   tempLow: number; // overnight before this day
   snowfall: number; // cm falling during the night before + the day
+  rain?: number; // M9 summer: mm of rain during the night before + the day
   wind: number; // km/h, gusts close exposed lifts above data/weather.json windClose
 }
 /** Snow surface on a trail, best to worst for skiing. */
@@ -133,14 +151,26 @@ export interface LiftOps {
   breakdowns: number; // this season
   downtime: number; // minutes out of service this season
 }
+/** M9: summer state of a hiking or bike trail. */
+export interface TrailWet {
+  wet: number; // 0 dry .. 100 soaked
+  closed: string | null; // "too muddy", "closed by you", "lightning"
+}
 export interface Ops {
   maintenance: 0 | 1 | 2; // low / normal / high: lift breakdown chance and repair speed, daily cost
   avalancheControl: boolean; // ski patrol blasts risky slopes each morning (costs per trail, opens by 11:00)
   seasonPass: number; // price; passes are sold before the season starts
   snowmaking: boolean; // run the guns overnight when it's cold enough
+  // ---- M9 summer (optional so older saves load; defaultOps / sim fill them in)
+  summer?: boolean; // open the resort for summer (default true)
+  summerHours?: [number, number]; // lift hours in summer (hours, default 9..17)
+  bikePass?: number; // bike park day ticket (summer lifts with bikes)
+  sightseeing?: number; // sightseeing ride ticket (up and back down)
+  summerPass?: number; // summer season pass (sold before summer opens)
 }
 export interface SeasonReport {
   year: number;
+  kind?: SeasonKind; // M9 (absent = winter)
   days: number;
   guests: number; // day visits + lodger nights
   passHolders: number;
@@ -159,6 +189,15 @@ export interface SeasonReport {
   avalancheClosures: number; // trail-days
   complaints: Record<string, number>; // season totals
   praise: Record<string, number>;
+  // ---- M9 summer totals (summer reports only)
+  hikes?: number;
+  bikeLaps?: number;
+  sightseeing?: number;
+  lakeVisits?: number;
+  rainDays?: number;
+  thunderDays?: number;
+  mudClosures?: number; // trail-days closed for mud
+  offSeasonCost?: number; // upkeep charged for the closed weeks before this season (both seasons)
   satSum?: number; // internal: for avgSatisfaction
   departed?: number;
 }
@@ -170,6 +209,7 @@ export interface Alert {
   bad: boolean;
 }
 export interface Season {
+  kind?: SeasonKind; // M9 (absent = winter). A year is winter (Dec..Mar) then summer (Jun..Sep); `year` counts winters.
   year: number; // 1-based season number
   day: number; // 1-based day of the season (SimState.day keeps counting across seasons)
   length: number; // days (data/weather.json season.length)
@@ -198,6 +238,7 @@ export interface SimState {
   weather?: WeatherDay; // today
   forecast?: WeatherDay[]; // the next 3 days (the RNG for them is already drawn, so the forecast is exact)
   snow?: Record<string, TrailSnow>; // by trail id
+  wet?: Record<string, TrailWet>; // M9 summer: hiking and bike trails by id
   liftOps?: Record<string, LiftOps>; // by lift id
   ops?: Ops;
   passHolders?: number; // season pass holders this season (they ski without buying tickets)
@@ -205,6 +246,8 @@ export interface SimState {
   alerts?: Alert[]; // newest last, at most 40
   /** set when a season just ended: the UI shows its report until the player dismisses it */
   showReport?: number | null; // season year
+  showReportKind?: SeasonKind; // M9: which of that year's seasons (absent = winter)
+  summerTutorialDone?: boolean; // M9: the "Your first summer" tips were shown
   seasonSoFar?: SeasonReport; // the running season's totals (finalised into reports[] at its end)
   debtDays?: number;
   /** today's running costs per category, paid a slice per tick (saved so a loaded game pays the same) */

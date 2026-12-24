@@ -3,7 +3,7 @@
 import { useMemo, useState } from "preact/hooks";
 import type { NeedId } from "../core/catalog";
 import type { Place, Service } from "../core/sim/places";
-import { minuteOf, type ArchetypeId, type DayLedger, type Guest, type SimState, type Thought } from "../core/sim/types";
+import { minuteOf, type ArchetypeId, type SummerArchetypeId, type DayLedger, type Guest, type SimState, type Thought } from "../core/sim/types";
 
 // Defaults match data/economy.json; the parent can override them.
 const DEFAULT_OPEN = 480;
@@ -44,8 +44,9 @@ const avgSat = (l: DayLedger) => (l.departed ? l.satSum / l.departed : null);
 const satColor = (v: number) => `hsl(${Math.round(Math.max(0, Math.min(100, v)) * 1.2)}, 62%, 44%)`;
 const onSite = (s: SimState) => s.guests.filter((g) => g.act.k !== "gone");
 
-const ARCH_NAME: Record<ArchetypeId, string> = {
+const ARCH_NAME: Record<ArchetypeId | SummerArchetypeId, string> = {
   family: "Family", beginner: "Beginner", intermediate: "Intermediate", expert: "Expert", luxury: "Luxury", budget: "Budget",
+  sfamily: "Family", hiker: "Hiker", rider: "Mountain biker", expertRider: "Expert biker", sightseer: "Sightseer", sluxury: "Luxury", sbudget: "Budget",
 };
 const SKILL = [
   { sym: "●", cls: "green", name: "Green" },
@@ -106,6 +107,8 @@ export function activityText(g: Guest, names: Names): string {
       return `Skiing ${names.trail(a.trail)}`;
     case "slide":
       return `Sliding down ${names.lift(a.lift)}`;
+    case "hike":
+      return `Hiking ${names.trail(a.trail)}`;
     case "idle":
       return "Taking a breather";
     case "sleep":

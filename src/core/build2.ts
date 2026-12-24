@@ -240,7 +240,9 @@ export function planFoundation(world: World, lotId: number, height: number): Pla
 
 // ------------------------------------------------------------------ terrain
 
-export type TerrainMode = "raise" | "lower" | "flatten" | "smooth" | "paint";
+/** "lake" paints water (M9: the Water tool), "drain" turns water back into grass. Both are ground paints. */
+export type TerrainMode = "raise" | "lower" | "flatten" | "smooth" | "paint" | "lake" | "drain";
+export const GROUND_MODES: TerrainMode[] = ["paint", "lake", "drain"];
 export const TERRAIN_PRICE = 3; // per grid point changed (paint: per tile, ground price)
 const SKIRT = 4; // you may landscape this far past your lot's edge (not into other lots)
 
@@ -282,7 +284,7 @@ export function brushHeights(
   cx: number,
   cy: number,
   radius: number,
-  mode: Exclude<TerrainMode, "paint">,
+  mode: Exclude<TerrainMode, "paint" | "lake" | "drain">,
   current: Map<number, number>,
   flattenTo: number,
   locked = terrainLocked(world, lot),

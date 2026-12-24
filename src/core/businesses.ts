@@ -375,6 +375,7 @@ function amenityBusinesses(world: World): Business[] {
       const issues: Issue[] = [];
       if (cluster.length < min) issues.push({ severity: "error", text: `Needs ${min} ${CAP_LABEL[cap as Capability]} close together (has ${cluster.length}).` });
       if (!cluster.some((p) => nearPath(world, p, 2))) issues.push({ severity: "warn", text: "No path or street next to it: guests can't find their way in." });
+      if (def.needsWater && !cluster.some((p) => nearWater(world, p, 2))) issues.push({ severity: "error", text: "Must touch the lake: place it at the water's edge." });
       for (const [role, k] of Object.entries(need))
         if ((settings.staff[role] ?? 0) < k) issues.push({ severity: "warn", text: `Understaffed: needs ${k} ${c.role(role).name.toLowerCase()}${k > 1 ? "s" : ""}.` });
       const d0 = c.object(o.def);
@@ -397,6 +398,19 @@ function amenityBusinesses(world: World): Business[] {
     }
   }
   return out;
+}
+
+/** M9: is there a water tile within `r` tiles of the object's footprint (or under it, for docks and piers)? */
+export function nearWater(world: World, o: PlacedObject, r: number): boolean {
+  const def = world.catalog.object(o.def);
+  const [W, D] = footprint(def, o.rot);
+  const n = world.terrain.size;
+  for (let y = o.y - r; y < o.y + D + r; y++)
+    for (let x = o.x - r; x < o.x + W + r; x++) {
+      if (x < 0 || y < 0 || x >= n || y >= n) continue;
+      if (world.terrain.ground[y * n + x] === GROUND.water) return true;
+    }
+  return false;
 }
 
 /** Is there a path tile (or the village street) within `r` tiles of the object's footprint? */

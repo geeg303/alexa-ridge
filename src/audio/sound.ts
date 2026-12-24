@@ -79,8 +79,8 @@ export function saveSettings(s: SoundSettings, storage: StorageLike | null = def
   }
 }
 
-const WIND_KIND: Record<WeatherKind, number> = { clear: 0.45, cloudy: 0.6, snow: 0.75, storm: 1, warm: 0.35 };
-const WIND_FLOOR: Record<WeatherKind, number> = { clear: 0.04, cloudy: 0.07, snow: 0.1, storm: 0.3, warm: 0.03 };
+const WIND_KIND: Record<WeatherKind, number> = { clear: 0.45, cloudy: 0.6, snow: 0.75, storm: 1, warm: 0.35, rain: 0.6, thunder: 0.9, heat: 0.25 };
+const WIND_FLOOR: Record<WeatherKind, number> = { clear: 0.04, cloudy: 0.07, snow: 0.1, storm: 0.3, warm: 0.03, rain: 0.08, thunder: 0.2, heat: 0.02 };
 const WIND_MODE: Record<SoundMode, number> = { mountain: 1, village: 0.55, lot: 0.4 };
 /** Wind layer loudness 0..1: stronger wind, stormier weather and the exposed mountain are louder. */
 export function windGain(kind: WeatherKind | null, wind: number, mode: SoundMode): number {
@@ -114,7 +114,7 @@ const DARK: number[][] = [
   [-7, 3, 10, 12], // D C G A
   [-9, 3, 7, 10], // C C E G
 ];
-const ROOT: Record<WeatherKind, number> = { clear: 130.81, warm: 146.83, cloudy: 123.47, snow: 110, storm: 98 };
+const ROOT: Record<WeatherKind, number> = { clear: 130.81, warm: 146.83, cloudy: 123.47, snow: 110, storm: 98, rain: 116.54, thunder: 98, heat: 146.83 };
 /** The music bed's chord for a step (changes every ~8 s): note frequencies in Hz, darker and lower in storms. */
 export function musicChord(step: number, kind: WeatherKind | null): number[] {
   const k = kind ?? "clear";

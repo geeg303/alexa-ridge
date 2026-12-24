@@ -31,7 +31,7 @@ export function atVillage(world: World, p: P2): boolean {
 export function skiNetwork(world: World): SkiNetwork {
   const R = world.catalog.trails.rules;
   const edges: Edge[] = [];
-  const trails = [...world.trails.values()];
+  const trails = [...world.trails.values()].filter((t) => t.kind !== "hike"); // M9: hiking trails aren't part of the lift network
   const lifts = [...world.lifts.values()];
   const stats = new Map(trails.map((t) => [t.id, trailStats(world, t)]));
   const trailLinks = new Map<string, { from: string[]; to: string[] }>();

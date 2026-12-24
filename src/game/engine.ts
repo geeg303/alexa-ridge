@@ -2,14 +2,14 @@
 import * as THREE from "three";
 import {
   brushHeights, groundDab, planGroundChange, planAutoRoof, planFoundation, planPaintRoom, planPaintWalls, planRestyleRoof, planRoof, planSellRoof, planSellStair,
-  planStair, planTerrainStroke, roofAt, stairAt, terrainLocked, wallCover, type RoofOptions, type TerrainMode,
+  GROUND_MODES, planStair, planTerrainStroke, roofAt, stairAt, terrainLocked, wallCover, type RoofOptions, type TerrainMode,
 } from "../core/build2";
 import { makeRef, parseRef, type RoofTypeId } from "../core/catalog";
 import { History, type Command } from "../core/commands";
 import { planBuyLot, planFloorFillRoom, planFloorRect, planOpening, planRoom, planSellOpening, planSellWalls, planWalls, openingRun, type Plan } from "../core/plan";
 import { detectRooms } from "../core/rooms";
 import { stairTiles, type Dir } from "../core/stairs";
-import type { Lot } from "../core/terrain";
+import { GROUND, type Lot } from "../core/terrain";
 import { LEVEL_HEIGHT, MAX_LEVEL, MIN_LEVEL, type GP, type Quarter } from "../core/types";
 import { floorKey, parseFloorKey, parseWallKey, snapRun, wallKey, type Side } from "../core/walls";
 import { levelBase, World } from "../core/world";
@@ -33,7 +33,7 @@ import { buildPathMesh } from "../render/paths";
 import { buildLotObjects } from "../render/objectsView";
 import { COMMONS, type BizSettings } from "../core/world";
 import { MX0, MX1, MZ0 } from "../core/mountain";
-import { planSellTrail, planTrail, planTrailSettings, trailAt, type P2, type TrailChange, type TrailStats } from "../core/trails";
+import { planSellTrail, planTrail, planTrailSettings, trailAt, type P2, type TrailChange, type TrailKind, type TrailStats } from "../core/trails";
 import { liftAt, liftStats, planLift, planRenameLift, planSellLift, type LiftStats } from "../core/lifts";
 import { skiNetwork, type SkiNetwork } from "../core/skiNetwork";
 import { buildLift, buildMountainForest, buildMountainMesh, buildTrail, type CarrierLines } from "../render/mountain";
@@ -129,6 +129,8 @@ export interface UIState {
   mtnPanel: MountainPanel;
   trailWidth: number;
   trailGlade: boolean;
+  /** M9: what the trail tool paints */
+  trailKind: TrailKind;
   liftBase: P2 | null; // lift tool: bottom station placed, waiting for the top
   skiFocus: { kind: "trail" | "lift"; id: string } | null;
   trailRows: TrailRow[];
@@ -284,6 +286,7 @@ export class Game {
       mtnPanel: "trails",
       trailWidth: 20,
       trailGlade: false,
+      trailKind: "ski",
       liftBase: null,
       skiFocus: null,
       trailRows: [],
@@ -721,6 +724,13 @@ export class Game {
   }
   setTrailGlade(on: boolean): void {
     this.set({ trailGlade: on, tool: "trail" });
+  }
+  /** M9: paint ski runs, hiking trails or bike trails (each kind has its own widths; the width snaps to the kind's default). */
+  setTrailKind(kind: TrailKind): void {
+    const T = this.world.catalog.trails;
+    const widths = kind === "ski" ? T.widths : T[kind].widths;
+    const w = widths.includes(this.state.trailWidth) ? this.state.trailWidth : widths[Math.min(1, widths.length - 1)];
+    this.set({ trailKind: kind, trailWidth: w, tool: "trail" });
   }
   setTrailSettings(id: string, change: TrailChange): void {
     const p = planTrailSettings(this.world, id, change);
@@ -1841,7 +1851,7 @@ export class Game {
         const last = stroke[stroke.length - 1];
         if (Math.hypot(here.x - last.x, here.z - last.z) >= 3) stroke.push(here);
         if (stroke.length < 2) return;
-        const plan = planTrail(this.world, stroke, { width: st.trailWidth, glade: st.trailGlade });
+        const plan = planTrail(this.world, stroke, { width: st.trailWidth, glade: st.trailGlade, kind: st.trailKind });
         this.showPlan(plan, e, (bad) => {
           if (plan.trail) this.ghostMesh((mb) => buildTrail(mb, this.world, plan.trail!, { ghost: bad ? "#e5534b" : this.world.catalog.rating(plan.stats!.rating).color }));
         });
@@ -2119,8 +2129,13 @@ export class Game {
   }
 
   // ------------------------------------------------------------------ terrain strokes (one undo step per drag)
+  /** Ground cover a ground stroke paints: the picked swatch, or water / grass for the M9 lake and drain modes. */
+  private groundIndex(): number {
+    const m = this.state.terrain.mode;
+    return m === "lake" ? GROUND.water : m === "drain" ? GROUND.grass : Number(this.state.item ?? 0);
+  }
   private beginStroke(lot: Lot, p: THREE.Vector3): void {
-    const paint = this.state.terrain.mode === "paint";
+    const paint = GROUND_MODES.includes(this.state.terrain.mode);
     this.stroke = { kind: paint ? "ground" : "heights", before: new Map(), after: new Map(), flatten: this.world.terrain.heightAt(p.x, p.z), last: null };
     this.dab(lot, p);
   }
@@ -2131,7 +2146,7 @@ export class Game {
     const t = this.world.terrain;
     const r = this.state.terrain.radius;
     if (s.kind === "heights") {
-      const mode = this.state.terrain.mode as Exclude<TerrainMode, "paint">;
+      const mode = this.state.terrain.mode as Exclude<TerrainMode, "paint" | "lake" | "drain">;
       const next = brushHeights(this.world, lot, p.x, p.z, r, mode, s.after, s.flatten, terrainLocked(this.world, lot));
       for (const [i, v] of next) {
         if (!s.before.has(i)) s.before.set(i, t.heights[i]);
@@ -2139,7 +2154,7 @@ export class Game {
       }
       s.after = next;
     } else {
-      const gi = Number(this.state.item ?? 0);
+      const gi = this.groundIndex();
       for (const [i, [b, a]] of groundDab(this.world, lot, p.x, p.z, r, gi)) {
         if (!s.before.has(i)) s.before.set(i, b);
         t.ground[i] = a;
@@ -2161,7 +2176,7 @@ export class Game {
     else {
       const ground = new Map<number, [number, number]>();
       for (const [i, a] of s.after) if (s.before.get(i) !== a) ground.set(i, [s.before.get(i)!, a]);
-      plan = planGroundChange(this.world, lot.id, ground, Number(this.state.item ?? 0));
+      plan = planGroundChange(this.world, lot.id, ground, this.groundIndex());
     }
     if (plan.cmd) this.exec(plan.cmd);
     else this.toast(plan.issues[0]);
