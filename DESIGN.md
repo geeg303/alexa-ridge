@@ -2,7 +2,7 @@
 
 Title: **Alexa Ridge** (named for Gianna's wife Alexa); the player's resort is "Alexa Ridge" and its base village "Alexa Ridge Village". This is an original ski-resort tycoon and village builder. The mountain and the base village are both player-built, and the building mode, modeled on the Build and Buy modes of The Sims 2, is the heart of the game. No real resort names, trademarks or copied assets are used: everything is original and generated as low-poly geometry in code.
 
-Status: **M9 complete (tag `m9`): summer season (section 15).**
+Status: **M9 complete (tag `m9`). M10 (village expansion, section 16) is planned and waiting for Gianna's go-ahead.**
 
 ---
 
@@ -341,6 +341,7 @@ Each milestone ends running, with tests passing and a commit, plus a short summa
 | **M7** | Weather, seasons, breakdowns, avalanche control, reports, overlays | A full season plays out with reports |
 | **M8** | Polish: sound (procedural WebAudio), tutorial, balancing, content expansion, performance pass | Content targets met, 60 fps target on reference scene |
 | **M9** | Summer season (section 15): a year calendar, summer weather, green terrain, hiking and bike trails, summer lifts, a lake, summer guests, businesses and content, summer reports | A full year (winter, then summer) plays out with both report cards; guests hike, bike and use the lake; deterministic year test with seed |
+| **M10** | Village expansion (section 16): staff housing and morale, 8 lodging types with room classes, 11 food and bar types with menus, meal times, terraces, evenings and noise, build-tool gaps (dormers, roof valleys, elevators, glass, lot merging, copy/paste, rename), 120 objects and 13 starters | Every new starter detected cleanly; staff, lodging and menus change the money in a deterministic season test; Staff and Lodging tabs work in the browser |
 
 ---
 
@@ -412,3 +413,112 @@ The resort opens a second season each year. Everything built for winter stays; s
 - Saves gain the year calendar, summer weather, trail wetness and water. A winter-only save loads into the same winter day it was saved on; summer starts after its next season.
 - Unit tests (Vitest): the year calendar and shoulder skipping, the summer weather model, hike and bike ratings, wetness and mud closures, lightning closures, which lifts run in summer, bike rental detection, lake basin fill and water nav, lake amenity validation, summer guest decisions, summer economy lines, and a deterministic full-year run (winter then summer) with both reports.
 - Browser tests (Playwright): switch a game to summer, paint a bike trail, open a lift for bikes, dig a lake and place a beach, run to the end of summer, and check the report card; the reference scene in summer still fits the frame budget.
+
+---
+
+## 16. M10: Village expansion: housing, lodging, food and drink, building (planned)
+
+The village becomes the second half of the game. Today there are 2 lodging types, 3 food and drink types, a staff-housing type that does nothing, and the build tools still carry gaps from M2–M3. M10 makes where guests sleep, eat and drink, and where staff live, as deep as the mountain, and fills the build-tool gaps.
+
+### 16.1 Staff housing and the workforce
+- Staff become a real pool. Every staffed role needs workers. Each worker needs a **staff bed** (in staff housing, or a staff room in any building) or they **commute**: a commuter costs a wage premium (+35%) and is late on storm days, which slows service at the start of the day.
+- **Staff morale** (0–100) comes from housing quality (bed quality, a staff kitchen and lounge), crowding and overwork (too few staff for the guests served). Low morale slows service and, below 25, staff quit, so roles go short until rehired (rehiring takes 1–3 days).
+- A **Staff** tab in 📊 Resort shows headcount per role, housed vs commuting, morale, and the wage bill. Wages stay abstract, with no individual workers.
+- Staff housing types: **staff dorm** (bunks, cheap), **staff apartments** (better morale), plus the existing **staff room** in any building.
+
+### 16.2 Lodging
+- **New lodging types:**
+  - **Hostel**: bunk rooms; cheap, budget guests.
+  - **B&B**: a guesthouse with breakfast included.
+  - **Inn / lodge**: small hotel, 2–6 rooms.
+  - **Hotel**: as now.
+  - **Boutique hotel**: few rooms, quality 70+.
+  - **Grand hotel / resort**: 12+ rooms; needs a restaurant, a bar and a spa or pool in the building.
+  - **Condos**: units with a bedroom, a kitchenette and a living room, rented nightly.
+  - **Cabins**: a whole small building rented to one party.
+- **New room types:**
+  - **suite**: bedroom plus lounge
+  - **bunk room**
+  - **kitchenette**
+  - **en-suite bathroom**: a restroom inside a guest room; it raises that room's quality
+  - **breakfast room**
+  - **indoor pool / hot tub room**
+- **Prices per room class** (standard, suite, bunk) instead of one nightly price per building. Guests pick a room by budget, quality and party size. Families take suites, condos and cabins; budget guests take hostels.
+- **Ski-in / ski-out:** lodging near a lift base or trail end gets a location bonus (higher fair price, more bookings), and an overlay shows it.
+- **Bookings:** occupancy depends on rating, season, price vs fair price, and lodging reputation, which is a separate rating per lodging business built from its guests' stays. A **Lodging** tab shows each business's rooms, who's in them, tonight's occupancy, average nightly rate and booking trend.
+- Lodging guests eat breakfast (where included), spend evenings in the village, and complain about noise if a nightclub or bar is next door (see 16.3).
+
+### 16.3 Restaurants and bars
+- **New food types:**
+  - **Bakery**: morning
+  - **Pizzeria**
+  - **Fondue / Alpine restaurant**
+  - **Steakhouse / fine dining**
+  - **Food truck / kiosk**: outdoor, no building
+  - **Mountain hut**: a food place at a lift's top station, built as a small building on a mountain pad next to the lift
+- **New bar types:**
+  - **Après-ski bar**: busy 15:00–19:00
+  - **Pub**
+  - **Wine bar**
+  - **Brewery**: brewing equipment, sells its own beer at a better margin
+  - **Nightclub**: dance floor, DJ booth; open late, loud
+- **Menus:** each food or drink business picks a **menu** from `data/menus.json`, e.g. coffee and pastries, burgers, pizza, fondue, tasting menu, craft beer, cocktails. A menu sets the price range, needs specific kitchen objects (pizza oven, fondue stations, brew kettles) and appeals differently to each guest type.
+- **Meal times:** guests get hungry in waves (breakfast, lunch, après, dinner). Each business has seats (tables × chairs) and a kitchen capacity (stoves, ovens and cooks), so a full place makes guests wait or leave.
+- **Terraces:** outdoor seating next to a food or bar building (a deck or patio with tables) adds seats and, on sunny days, appeal. Heaters make terraces usable in winter.
+- **Evenings:** the day is extended to 02:00 for bars and clubs, so lodging guests go out after dinner. Bars and clubs are loud: they cut the quality of nearby guest rooms (a noise radius). An overlay shows it.
+
+### 16.4 Building tools
+These fill the M2–M3 gaps:
+- **Roofs:** dormers and skylights; L-shaped and T-shaped buildings get joined roofs with valleys; gambrel and cross-gable types (8 in all).
+- **Elevators** go up through every level.
+- Decks and balconies get **railings and stairs to the ground** and count as terrace seating.
+- **Glass** is drawn see-through.
+- **Rename** any business.
+- **Merge** two adjacent lots you own into one bigger lot, so you can build bigger.
+- **Copy and paste** a room or a whole floor within a lot.
+- Your own **blueprints are included in exported saves**.
+
+### 16.5 Content
+- About **120 new objects**:
+  - bedroom sets in three tiers, bunks, sofa beds
+  - kitchenettes, en-suite fixtures, hot tubs, an indoor pool
+  - kitchen equipment per menu: pizza oven, fondue stations, grill line, bakery ovens, brew kettles and tanks, an espresso bar
+  - bar sets per bar type, a dance floor, DJ booth and stage lights
+  - terrace furniture and heaters
+  - staff bunks and lockers
+- **12 wall coverings, 12 floor coverings, 8 doors and windows.**
+- **13 new furnished starter buildings** (27 in all):
+  - Backpacker Hostel
+  - Edelweiss B&B
+  - Fireside Inn
+  - Alpenblick Boutique Hotel
+  - Summit Grand Hotel (a large multi-floor resort)
+  - Ridge Condos
+  - Larch Cabin
+  - Staff Dorm
+  - Holzofen Pizzeria
+  - Fondue Stübli
+  - Gipfel Mountain Hut
+  - Après Barn (après-ski bar with a terrace)
+  - Nightowl Club
+- Each starter is detected as its business with no problems.
+
+### 16.6 Economy and balance
+- New income lines: breakfast, condo and cabin rentals, menu-specific food and drink, nightclub cover charge.
+- New cost lines: commuter premium, food and drink stock (a share of sales, set per menu).
+- Balancing target: a resort with a good lodging and dining village earns about as much in the village as on the mountain.
+
+### 16.7 Saves and tests
+- Saves gain staff pools and morale, room classes and prices, menus, lodging reputation, merged lots and evening hours. Old saves load: existing staff counts become commuters until housing exists, and existing hotels get a single "standard" room class at their old price.
+- Unit tests:
+  - staff beds and commuter wages, morale and quitting
+  - detection of every new lodging, food and bar type and room type
+  - room classes and party-size booking
+  - ski-in/ski-out bonus
+  - menus and their kitchen requirements
+  - meal-time waves, seat and kitchen capacity
+  - terrace seating, noise radius
+  - elevators across levels, lot merging, copy/paste, roof valleys
+  - every new starter detected cleanly
+  - a deterministic season with a lodging-heavy village
+- Browser tests: build a hostel and a condo from starters, set room prices, pick a menu, merge two lots, add a terrace, run to an evening and check the nightclub crowd and noise overlay, and check the Staff and Lodging tabs.
