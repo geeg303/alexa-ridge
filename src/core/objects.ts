@@ -95,6 +95,9 @@ export function counterHeight(world: World, o: Pick<PlacedObject, "x" | "y" | "r
   return h;
 }
 
+/** Capabilities of objects that may stand on water (docks and piers). */
+const ON_WATER = new Set<string>(["swim", "boats", "fishing"]);
+
 /** Why an object can't go here (empty list = OK). */
 export function placementIssues(world: World, lot: Lot, o: PlacedObject, def: ObjectDef, occ = new Occupancy(world, o.level, new Set([o.id]))): string[] {
   const issues: string[] = [];
@@ -114,6 +117,9 @@ export function placementIssues(world: World, lot: Lot, o: PlacedObject, def: Ob
     }
 
   const floorOk = (t: { x: number; y: number }) => hasFloorTile(world, o.level, t.x, t.y);
+  // M9: only docks and piers go out on the lake
+  if (o.level === 0 && tiles.some((t) => world.catalog.ground[world.terrain.groundAt(t.x, t.y)]?.blocked && !floorOk(t)) && !(def.provides ?? []).some((c) => ON_WATER.has(c)))
+    return ["That's water. Only docks and piers go out on the lake."];
   if (def.place === "floor" || def.place === "rug") {
     const outside = (t: { x: number; y: number }) => !floorOk(t);
     if (tiles.some(outside)) {

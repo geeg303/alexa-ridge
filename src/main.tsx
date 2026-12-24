@@ -11,7 +11,8 @@ import * as lifts from "./core/lifts";
 import * as skiNetwork from "./core/skiNetwork";
 import { loadWorld, serializeWorld } from "./core/save";
 import { wallKey } from "./core/walls";
-import type { World } from "./core/world";
+import { World as WorldClass, type World } from "./core/world";
+import { addStarterLake } from "./core/lake";
 import { saves } from "./game/storage";
 import { runPreview } from "./preview";
 import "./style.css";
@@ -38,7 +39,14 @@ function startingWorld(): { world?: World; note?: string } {
 
 function boot(): void {
   const canvas = document.getElementById("view") as HTMLCanvasElement;
-  const { world, note } = startingWorld();
+  const { world: loaded, note } = startingWorld();
+  let world = loaded;
+  if (!world) {
+    // a brand-new game: the village comes with a small lake (M9)
+    world = new WorldClass();
+    addStarterLake(world);
+    world.flush();
+  }
   const game = new Game(canvas, world);
   (window as unknown as { __alexa: unknown }).__alexa = { game, world: game.world, serialize: () => serializeWorld(game.world) };
   // debug/test helpers (planners are pure functions; harmless to expose)

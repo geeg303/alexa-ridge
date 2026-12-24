@@ -75,6 +75,7 @@ export function buildNav(world: World): NavGraph {
   const n = world.terrain.size;
   const pace = world.catalog.guests.pace;
   const blocked = blockedTiles(world);
+  const blockedGround = world.catalog.ground.map((g) => !!g.blocked);
   const diag = diagonalTiles(world);
   // nodes: every ground tile, plus floored tiles on other levels
   const index = new Map<number, number>();
@@ -113,6 +114,7 @@ export function buildNav(world: World): NavGraph {
       y = Y[i];
     const pk = pack(lv, x, y);
     if (blocked.has(pk) || diag.has(pk)) continue;
+    if (lv === 0 && blockedGround[world.terrain.groundAt(x, y)] && !hasFloor(world, 0, x, y)) continue; // M9: the lake
     walk[i] = 1;
     if (lv !== 0 || hasFloor(world, 0, x, y)) pc[i] = pace.inside;
     else if (world.paths.has(y * n + x)) pc[i] = pace.path / world.catalog.path(world.paths.get(y * n + x)!).speed;

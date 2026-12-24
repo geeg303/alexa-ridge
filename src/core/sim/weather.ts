@@ -7,7 +7,8 @@ import { trailStats } from "../trails";
 import type { World } from "../world";
 import type { Rng } from "./rng";
 import type { SkiGraph } from "./skiNav";
-import type { LiftOps, Ops, Season, SeasonReport, SnowSurface, TrailSnow, WeatherDay, WeatherKind } from "./types";
+import { trailKind } from "../trails";
+import { SUMMER_KINDS, type LiftOps, type Ops, type Season, type SeasonKind, type SeasonReport, type SnowSurface, type TrailSnow, type TrailWet, type WeatherDay, type WeatherKind } from "./types";
 
 const KINDS: WeatherKind[] = ["clear", "cloudy", "snow", "storm", "warm"];
 const MONTH_DAYS: Record<string, number> = { Jan: 31, Feb: 28, Mar: 31, Apr: 30, May: 31, Jun: 30, Jul: 31, Aug: 31, Sep: 30, Oct: 31, Nov: 30, Dec: 31 };
@@ -26,12 +27,43 @@ export function seasonDate(season: Pick<Season, "start" | "day">): { month: stri
 }
 
 export function defaultOps(w: WeatherData): Ops {
-  return { maintenance: 1, avalancheControl: true, seasonPass: w.seasonPass.default, snowmaking: true };
+  return { maintenance: 1, avalancheControl: true, seasonPass: w.seasonPass.default, snowmaking: true, ...summerOps(w) };
+}
+/** M9: the summer settings with their defaults (merged into older saves' ops). */
+export function summerOps(w: WeatherData): Required<Pick<Ops, "summer" | "summerHours" | "bikePass" | "sightseeing" | "summerPass">> {
+  const P = w.summer.prices;
+  return { summer: true, summerHours: [9, 17], bikePass: P.bikePass[0], sightseeing: P.sightseeing[0], summerPass: P.summerPass[0] };
+}
+
+/** The calendar of a season kind (data/weather.json season / summer.season). */
+export function seasonCalendar(w: WeatherData, kind: SeasonKind): { start: string; length: number; months: string[] } {
+  return kind === "summer" ? w.summer.season : w.season;
+}
+
+/** M9: tomorrow's summer weather (its own Markov model, temperatures cooling into September, rain in mm). */
+export function rollSummerWeather(w: WeatherData, rng: Rng, prev: WeatherKind, season: Pick<Season, "start" | "day" | "length">): WeatherDay {
+  const S = w.summer;
+  const row = S.transitions[prev] ?? S.transitions.cloudy ?? {};
+  const kind = SUMMER_KINDS[Math.max(0, rng.weighted(SUMMER_KINDS.map((k) => row[k] ?? 0)))];
+  const { month } = seasonDate(season);
+  const [lo, hi] = S.monthTemp[month] ?? S.monthTemp[S.season.months[S.season.months.length - 1]];
+  const late = Math.max(0, season.day - season.length * 0.7) * S.lateCooling;
+  let tempHigh = rng.range(lo, hi) - late,
+    tempLow = tempHigh - rng.range(7, 12);
+  if (kind === "heat") (tempHigh += S.heatBonus), (tempLow += S.heatBonus * 0.6);
+  if (kind === "rain") tempHigh -= rng.range(2, 5);
+  tempHigh = Math.round(tempHigh);
+  tempLow = Math.round(tempLow);
+  const rf = S.rain[kind];
+  const rain = rf ? Math.round(rng.range(rf[0], rf[1])) : 0;
+  const [w0, w1] = S.wind[kind] ?? [5, 20];
+  return { kind, tempHigh, tempLow, snowfall: 0, rain, wind: Math.round(rng.range(w0, w1)) };
 }
 
 /** Tomorrow's weather from today's (Markov step), with temperatures for the month (warming through March). */
-export function rollWeather(w: WeatherData, rng: Rng, prev: WeatherKind, season: Pick<Season, "start" | "day" | "length">): WeatherDay {
-  const row = w.transitions[prev];
+export function rollWeather(w: WeatherData, rng: Rng, prev: WeatherKind, season: Pick<Season, "start" | "day" | "length"> & { kind?: SeasonKind }): WeatherDay {
+  if (season.kind === "summer") return rollSummerWeather(w, rng, prev, season);
+  const row = w.transitions[prev] ?? w.transitions.cloudy;
   const kind = KINDS[Math.max(0, rng.weighted(KINDS.map((k) => row[k] ?? 0)))];
   const { month } = seasonDate(season);
   const [lo, hi] = w.monthTemp[month] ?? w.monthTemp[w.season.months[w.season.months.length - 1]];
@@ -82,8 +114,8 @@ export function morningSnow(world: World, w: WeatherData, snow: Record<string, T
   const res: MorningResult = { snowmakingGuns: 0, controlled: 0, closures: 0, alerts: [] };
   const S = w.snow,
     A = w.avalanche;
-  const ids = [...world.trails.keys()].sort();
-  for (const id of Object.keys(snow)) if (!world.trails.has(id)) delete snow[id];
+  const ids = [...world.trails.keys()].filter((id) => trailKind(world.trails.get(id)!) === "ski").sort();
+  for (const id of Object.keys(snow)) if (!ids.includes(id)) delete snow[id];
   let blasted = 0;
   for (const id of ids) {
     const t = world.trails.get(id)!;
@@ -132,6 +164,32 @@ export function morningSnow(world: World, w: WeatherData, snow: Record<string, T
   return res;
 }
 
+/** M9 summer morning: how wet each hiking and bike trail is after last night's rain, and which are too muddy. Mutates `wet`. */
+export function morningWet(world: World, w: WeatherData, wet: Record<string, TrailWet>, today: WeatherDay): { closures: number; muddy: number; alerts: MorningResult["alerts"] } {
+  const S = w.summer.wet;
+  const ids = [...world.trails.keys()].filter((id) => trailKind(world.trails.get(id)!) !== "ski").sort();
+  for (const id of Object.keys(wet)) if (!ids.includes(id)) delete wet[id];
+  let closures = 0,
+    muddy = 0;
+  for (const id of ids) {
+    const t = world.trails.get(id)!;
+    const s = (wet[id] ??= { wet: 0, closed: null });
+    const rain = today.rain ?? 0;
+    const dry = rain > 2 ? 0 : S.dryPerDay + Math.max(0, today.tempHigh - 10) * S.dryPerDegree;
+    s.wet = Math.max(0, Math.min(100, s.wet + rain * S.perMm - dry));
+    s.closed = null;
+    if (t.closed) s.closed = "closed by you";
+    else if (s.wet >= (trailKind(t) === "bike" ? S.bikeCloseAt : S.hikeCloseAt)) {
+      s.closed = "too muddy";
+      muddy++;
+    }
+    if (s.closed) closures++;
+  }
+  const alerts: MorningResult["alerts"] = [];
+  if (muddy) alerts.push({ kind: "weather", text: `${muddy} trail${muddy > 1 ? "s" : ""} closed today: too muddy after the rain.`, bad: true });
+  return { closures, muddy, alerts };
+}
+
 /** Reopen trails after avalanche control (call when the clock passes avalanche.openAt). */
 export function finishControl(snow: Record<string, TrailSnow>): number {
   let n = 0;
@@ -145,8 +203,15 @@ export function finishControl(snow: Record<string, TrailSnow>): number {
 }
 
 /** Which lifts weather closes today: storms close the upper mountain, high wind closes exposed chairs and gondolas. */
-export function weatherClosures(graph: SkiGraph, w: WeatherData, today: WeatherDay): Map<string, string> {
+export function weatherClosures(graph: SkiGraph, w: WeatherData, today: WeatherDay, season: SeasonKind = "winter", runsInSummer: (liftId: string) => boolean = () => true): Map<string, string> {
   const out = new Map<string, string>();
+  if (season === "summer") {
+    for (const l of graph.lifts.values()) {
+      if (!runsInSummer(l.id)) out.set(l.id, "closed for summer");
+      else if (today.wind >= w.windClose && (l.kind === "chair" || l.kind === "gondola")) out.set(l.id, "high wind");
+    }
+    return out;
+  }
   const tops = [...graph.lifts.values()].map((l) => l.topY);
   const lo = Math.min(0, ...graph.lifts.size ? [Math.min(...[...graph.lifts.values()].map((l) => l.baseY))] : [0]);
   const hi = Math.max(lo + 1, ...tops);
@@ -181,8 +246,16 @@ export function passBuyers(w: WeatherData, rating: number, price: number): numbe
   return Math.max(0, Math.round((P.baseBuyers + P.perStar * rating) * Math.pow(P.fairAt / Math.max(1, price), P.elasticity)));
 }
 
-export function emptySeasonReport(year: number, rating: number, passHolders: number): SeasonReport {
+/** M9: summer passes sell like season passes, priced against the summer default and scaled by summerPassBuyers. */
+export function summerPassBuyers(w: WeatherData, rating: number, price: number): number {
+  const P = w.summer.prices.summerPass;
+  return Math.round(passBuyers(w, rating, (Math.max(1, price) * w.seasonPass.fairAt) / P[0]) * w.summer.summerPassBuyers);
+}
+
+export function emptySeasonReport(year: number, rating: number, passHolders: number, kind: SeasonKind = "winter"): SeasonReport {
+  const summer = kind === "summer" ? { kind, hikes: 0, bikeLaps: 0, sightseeing: 0, lakeVisits: 0, rainDays: 0, thunderDays: 0, mudClosures: 0 } : {};
   return {
+    ...summer,
     year,
     days: 0,
     guests: 0,
