@@ -604,11 +604,15 @@ export class Game {
   exportSave() {
     return serializeWorld(this.world, "Exported game");
   }
+  /** Off for throwaway worlds (the ?bench=1 reference scene) so they never replace the player's autosave. */
+  autosaveEnabled = true;
   private scheduleAutosave(): void {
+    if (!this.autosaveEnabled) return;
     clearTimeout(this.autosaveTimer);
     this.autosaveTimer = window.setTimeout(() => this.autosave(), 1500);
   }
   autosave(): void {
+    if (!this.autosaveEnabled) return;
     const s = serializeWorld(this.world, "Autosave");
     if (saves.put("autosave", s)) this.set({ autosavedAt: s.savedAt });
   }
@@ -2394,6 +2398,6 @@ function quarterAt(fx: number, fy: number): Quarter {
 }
 
 
-function escapeHtml(t: string): string {
-  return t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+function escapeHtml(t: unknown): string {
+  return String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 }
