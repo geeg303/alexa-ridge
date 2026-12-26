@@ -31,7 +31,7 @@
   "devDependencies": {
     "@playwright/test": "^1.65.2",
     "@preact/preset-vite": "^2.10.6",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/three": "^0.187.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
