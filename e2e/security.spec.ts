@@ -1,0 +1,55 @@
+import { expect, test } from "@playwright/test";
+// Security fixes from the Dec 25 scan, in the browser.
+// Finding 4: opening a shared ?bench=1 link must not replace the visitor's game or autosave.
+// Finding 3: importing a crafted save file must not crash the game in the mountain view.
+
+const AUTOSAVE = "alexa-ridge:autosave";
+
+test("a ?bench=1 link leaves the visitor's autosave alone", async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.goto("/?fresh=1");
+  await page.waitForFunction(() => (window as any).__alexa?.game);
+  // make the player's own game: autosave it with a marker money value
+  await page.evaluate(() => {
+    const g = (window as any).__alexa.game;
+    g.world.money = 4_242_424;
+    g.autosave();
+  });
+  const before = await page.evaluate((k) => localStorage.getItem(k), AUTOSAVE);
+  expect(before).toContain("4242424");
+
+  await page.goto("/?bench=1");
+  await page.waitForFunction(() => (window as any).__alexa?.game?.world?.lots?.filter((l: any) => l.owned).length > 10, null, { timeout: 180_000 });
+  await page.waitForTimeout(2500); // longer than the 1.5 s autosave debounce
+  await page.evaluate(() => (window as any).__alexa.game.autosave()); // even an explicit call is a no-op
+  expect(await page.evaluate((k) => localStorage.getItem(k), AUTOSAVE)).toBe(before);
+
+  // and the visitor's own game is still there on a normal visit
+  await page.goto("/");
+  await page.waitForFunction(() => (window as any).__alexa?.game);
+  expect(await page.evaluate(() => (window as any).__alexa.game.world.money)).toBe(4_242_424);
+});
+
+test("importing a crafted save with a bad trail doesn't crash the mountain view", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/?fresh=1");
+  await page.waitForFunction(() => (window as any).__alexa?.game);
+  const save = await page.evaluate(() => {
+    const s = (window as any).__alexa.serialize();
+    s.trails = [
+      { id: "t-evil", name: 1337, points: [], width: 20, glade: false, groom: false, snow: false },
+      { id: "t-evil2", name: "ok", points: [{ x: 1, z: -500 }, null], width: 20, glade: false, groom: false, snow: false },
+    ];
+    return s;
+  });
+  await page.getByTestId("game-menu").click();
+  await page.getByTestId("import-file").setInputFiles({ name: "evil.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(save)) });
+  await page.waitForLoadState("load");
+  await page.waitForFunction(() => (window as any).__alexa?.game);
+  await page.evaluate(() => (window as any).__alexa.game.enterMountain());
+  await page.waitForTimeout(1500);
+  expect(await page.evaluate(() => (window as any).__alexa.game.world.trails.size)).toBe(0);
+  await expect(page.getByText(/item\(s\) were skipped/)).toBeVisible();
+  expect(errors).toEqual([]);
+});

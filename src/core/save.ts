@@ -8,6 +8,7 @@ import type { Opening, Wall } from "./walls";
 import { OLD_START_MONEY, START_MONEY, World, type BizSettings } from "./world";
 import type { Trail } from "./trails";
 import type { Lift } from "./lifts";
+import { checkSave } from "./saveCheck";
 
 export const SAVE_VERSION = 6; // v2 adds paths and business settings; v3 trails and lifts; v4 the $10M starting budget; v5 the simulation; v6 summer (trail kinds, water, summer sim state)
 export const SAVE_TAG = "alexa-ridge";
@@ -86,12 +87,16 @@ export interface LoadResult {
 
 /** Builds a World from a save. Throws on files that aren't saves; skips (with a warning) content the catalog no longer has. */
 export function loadWorld(data: unknown, cat?: Catalog): LoadResult {
-  const s = data as SaveFile;
-  if (!s || typeof s !== "object" || s.game !== SAVE_TAG) throw new Error("That file isn't an Alexa Ridge save.");
-  if (typeof s.version !== "number" || s.version > SAVE_VERSION) throw new Error(`This save is from a newer version of the game (v${s.version}).`);
+  const raw = data as SaveFile;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw) || raw.game !== SAVE_TAG) throw new Error("That file isn't an Alexa Ridge save.");
+  if (typeof raw.version !== "number" || !Number.isFinite(raw.version) || raw.version > SAVE_VERSION) {
+    throw new Error(`This save is from a newer version of the game (v${String(raw.version)}).`);
+  }
+  const warnings: string[] = [];
+  // the file may come from anyone (Import), so every entry's shape is checked before it is used
+  const s = checkSave(raw, warnings);
   const world = new World(s.seed, undefined, cat);
   const c = world.catalog;
-  const warnings: string[] = [];
   const known = (what: string, id: string, has: (id: string) => unknown) => {
     try {
       has(id);
@@ -119,8 +124,8 @@ export function loadWorld(data: unknown, cat?: Catalog): LoadResult {
   for (const st of s.stairs ?? []) if (known("staircase", st.def, c.stair)) world.stairs.set(st.id, { ...st });
   for (const o of s.objects ?? []) if (known("object", o.def, c.object)) world.objects.set(o.id, { ...o });
   for (const [k, v] of s.roomTypes ?? []) if (c.roomTypes.some((t) => t.id === v)) world.roomTypes.set(k, v);
-  for (const [i, v] of s.terrain?.heights ?? []) world.terrain.heights[i] = v;
-  for (const [i, v] of s.terrain?.ground ?? []) world.terrain.ground[i] = v;
+  for (const [i, v] of s.terrain.heights) if (i < world.terrain.heights.length) world.terrain.heights[i] = v;
+  for (const [i, v] of s.terrain.ground) if (i < world.terrain.ground.length) world.terrain.ground[i] = v;
   const pathIds = new Set(c.paths.map((p) => p.id));
   for (const [i, id] of s.paths ?? []) if (pathIds.has(id)) world.paths.set(i, id);
   for (const [k, v] of s.biz ?? []) world.biz.set(k, { ...v, staff: { ...v.staff } });

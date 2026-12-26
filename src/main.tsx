@@ -39,7 +39,10 @@ function startingWorld(): { world?: World; note?: string } {
 
 function boot(): void {
   const canvas = document.getElementById("view") as HTMLCanvasElement;
-  const { world: loaded, note } = startingWorld();
+  // ?bench=1: a throwaway performance scene. It starts from a fresh world and never autosaves, so a shared
+  // ?bench=1 link can't replace the visitor's own game.
+  const bench = new URLSearchParams(location.search).has("bench");
+  const { world: loaded, note } = bench ? { world: undefined, note: undefined } : startingWorld();
   let world = loaded;
   if (!world) {
     // a brand-new game: the village comes with a small lake (M9)
@@ -48,18 +51,19 @@ function boot(): void {
     world.flush();
   }
   const game = new Game(canvas, world);
+  if (bench) game.autosaveEnabled = false;
   (window as unknown as { __alexa: unknown }).__alexa = { game, world: game.world, serialize: () => serializeWorld(game.world) };
   // debug/test helpers (planners are pure functions; harmless to expose)
   (window as unknown as { __alexaPlan: unknown }).__alexaPlan = { ...plan, ...build2, ...objects, ...blueprints, ...trails, ...lifts, ...skiNetwork, wallKey };
   render(<App game={game} />, document.getElementById("ui")!);
   if (note) setTimeout(() => game.toast(note), 300);
   // ?bench=1: build the performance reference scene (30 built lots, ~500 guests) and show the frame stats
-  if (new URLSearchParams(location.search).has("bench")) {
+  if (bench) {
     void import("./dev/referenceScene").then(({ buildReferenceScene }) => {
       const r = buildReferenceScene(game.world, game.history, { sim: game.sim });
       game.setStats(true);
       game.setSpeed(1);
-      game.toast(`Reference scene: ${r.built} buildings, ${game.sim.state.guests.filter((g) => g.act.k !== "gone").length} guests. Press F3 to hide the stats.`);
+      game.toast(`Reference scene: ${r.built} buildings, ${game.sim.state.guests.filter((g) => g.act.k !== "gone").length} guests. Test scene: not autosaved. Press F3 to hide the stats.`);
     });
   }
 }

@@ -1,5 +1,13 @@
 # Changelog
 
+## Security fixes (Dec 25)
+A security review of the repo (static, read-only) found four low-risk issues. All four are fixed:
+- **Crafted save files can't break the game any more.** Every save (an imported file, the autosave, the save slot) is now checked entry by entry before it's used (`src/core/saveCheck.ts`). A trail without a proper name or points, a wall with missing corners, a broken business setting and so on is skipped with a warning ("Loaded, but 2 item(s) were skipped"), damaged guest/day data starts a fresh day, and a file whose core fields are broken is refused. Before, a file with a numeric trail name crashed the mountain view and the crash was then kept in the autosave. Normal saves load exactly as before.
+- **`?bench=1` links no longer touch your game.** The performance scene now starts from a fresh world and never autosaves, so opening a shared `?bench=1` link can't replace your village or autosave.
+- **Build tool advisories:** the build-only HTML parser behind Preact's prerender plugin (`node-html-parser` → `css-select` → `domutils`, `css-what`) is moved to its fixed versions through an npm override. `npm audit`: 0 vulnerabilities. Nothing that ships in the game changed.
+- **CI hardening:** the workflow's token is read-only (`permissions: contents: read`), checkout doesn't keep the token, and the GitHub Actions are pinned to full commit SHAs (the same commits `v4` pointed to) with Dependabot keeping them and the npm packages current.
+- Tests: 6 new unit tests (`tests/security.test.ts`: the original crafted-save attack, other malformed shapes, damaged sim, refused files, an unchanged round trip) and 2 browser tests (`e2e/security.spec.ts`: importing a crafted save, then the mountain view; a `?bench=1` visit leaves the autosave alone). Both browser tests fail on the old code and pass now.
+
 ## M9: Summer season (tag `m9`)
 - **A year now has two seasons.** After the 120-day winter, the resort opens for a 93-day summer (Jun 15 to Sep 15), then the next winter. The weeks in between pass in a blink and cost a share of normal upkeep. Turn summer off in **Operations** to skip straight to the next winter as before. The clock bar shows the season ("Summer 1") and the date.
 - **Summer weather:** clear, cloudy, rain, thunderstorms and heat waves, from their own Markov model with warm month temperatures. Rain falls as streaks; thunderstorms flash and rumble and stop chairs and gondolas for the afternoon; heat waves send people to the lake. The warmth need becomes **Comfort** (heat, rain and storms wear on it).
