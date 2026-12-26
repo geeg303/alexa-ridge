@@ -25,7 +25,7 @@
   },
   "homepage": "https://github.com/geeg303/alexa-ridge#readme",
   "dependencies": {
-    "preact": "^11.2.0",
+    "preact": "^11.3.0",
     "three": "^0.187.0"
   },
   "devDependencies": {
