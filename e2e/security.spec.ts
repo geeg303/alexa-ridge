@@ -41,12 +41,16 @@ test("importing a crafted save with a bad trail doesn't crash the mountain view"
       { id: "t-evil", name: 1337, points: [], width: 20, glade: false, groom: false, snow: false },
       { id: "t-evil2", name: "ok", points: [{ x: 1, z: -500 }, null], width: 20, glade: false, groom: false, snow: false },
     ];
+    s.money = 7_777_777; // marker: tells the reloaded page apart from the one before the import
     return s;
   });
   await page.getByTestId("game-menu").click();
-  await page.getByTestId("import-file").setInputFiles({ name: "evil.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(save)) });
-  await page.waitForLoadState("load");
-  await page.waitForFunction(() => (window as any).__alexa?.game);
+  // importing reloads the page; wait for that load, then for the imported game (the marker money)
+  await Promise.all([
+    page.waitForEvent("load"),
+    page.getByTestId("import-file").setInputFiles({ name: "evil.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(save)) }),
+  ]);
+  await page.waitForFunction(() => (window as any).__alexa?.game?.world?.money === 7_777_777);
   await page.evaluate(() => (window as any).__alexa.game.enterMountain());
   await page.waitForTimeout(1500);
   expect(await page.evaluate(() => (window as any).__alexa.game.world.trails.size)).toBe(0);

@@ -90,7 +90,7 @@ describe("simulation", () => {
     };
     const a = go();
     expect(go()).toBe(a);
-  });
+  }, 30_000); // two simulated days, twice: ~3 s locally, over 5 s on a busy CI runner
 
   it("is saved with the game and carries on identically after loading", () => {
     // the default map (a custom test mountain isn't saved, so use the demo resort on the real one)
