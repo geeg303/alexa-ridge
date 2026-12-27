@@ -230,6 +230,11 @@ export interface EconomyData {
     perStar: number;
     perLift: number;
     perTrail: number;
+    /** M9.5 trail-spam guard (Sim.trailDraw): runs shorter than this (m) count in part */
+    trailFullLength: number;
+    /** trails counted in full: base + perLift x lifts; past that, extra trails count as a square root */
+    trailSoftBase: number;
+    trailSoftPerLift: number;
     noSkiing: number;
     jitter: number;
     window: [number, number];

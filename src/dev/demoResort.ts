@@ -21,9 +21,11 @@ export function buildDemoResort(w: World, h: History, opts: { lifts?: boolean } 
   const lx = Math.round(a.x + 10);
   if (opts.lifts !== false) {
     run("chair", planLift(w, "quad", { x: lx, z: -30 }, { x: lx, z: -400 }));
+    // every run starts at the chair's top station (M9.5: the side runs used to start 40 m away, unconnected), then
+    // fans out to its own line down
     const line = (x: number): P2[] => {
-      const out: P2[] = [];
-      for (let z = -390; z <= -40; z += 10) out.push({ x, z });
+      const out: P2[] = [{ x: lx + Math.sign(x - lx) * 6, z: -390 }];
+      for (let z = x === lx ? -380 : -360; z <= -40; z += 10) out.push({ x, z });
       return out;
     };
     (["green", "blue", "black"] as const).forEach((rating, i) => {

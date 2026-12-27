@@ -219,6 +219,32 @@ export function buildSkiGraph(world: World): SkiGraph {
   return { version: world.placesVersion, nodes, edges: net.edges, lifts, trails, h, near: R.connectRadius };
 }
 
+/**
+ * Runs a guest can actually reach: from the top of any lift, down chained, merging and branching runs, and on via the
+ * lifts at their ends. Runs that no lift leads to (painted but unconnected) aren't served.
+ */
+export function servedTrails(graph: SkiGraph): Set<string> {
+  const seen = new Set<string>();
+  const liftsSeen = new Set<string>();
+  const todo: string[] = [];
+  const visitLift = (id: string) => {
+    if (liftsSeen.has(id)) return;
+    liftsSeen.add(id);
+    for (const x of graph.lifts.get(id)?.trails ?? []) todo.push(x.trail);
+  };
+  for (const id of graph.lifts.keys()) visitLift(id);
+  while (todo.length) {
+    const id = todo.pop()!;
+    const t = graph.trails.get(id);
+    if (!t || seen.has(id)) continue;
+    seen.add(id);
+    for (const n of t.next.trails) todo.push(n.trail);
+    for (const b of t.branches) todo.push(b.trail);
+    for (const l of t.next.lifts) visitLift(l);
+  }
+  return seen;
+}
+
 /** Can a skier of this level use the lift: a run they can ski from the top, or (beginners) a carpet to slide back down. */
 export function liftSuits(graph: SkiGraph, liftId: string, skill: Skill): boolean {
   const l = graph.lifts.get(liftId);

@@ -8,12 +8,12 @@ import { book, dailyCosts } from "./economy";
 import { hasFloor, Nav, nearestWalkable, nodeOf, type NavGraph } from "./nav";
 import { buildPlaces, type Place, type Service } from "./places";
 import { Rng } from "./rng";
-import { afterTrail, buildSkiGraph, chooseBranch, chooseLift, chooseTrail, liftPoint, liftSuits, liftTrailStart, trailPoint, type SkiGraph } from "./skiNav";
+import { afterTrail, buildSkiGraph, chooseBranch, chooseLift, chooseTrail, liftPoint, liftSuits, liftTrailStart, servedTrails, trailPoint, type SkiGraph } from "./skiNav";
 import { breakdownChance, defaultOps, emptySeasonReport, filterGraph, finishControl, firstWeather, morningSnow, morningWet, newLiftOps, nightlyLiftCare, passBuyers, rollWeather, seasonCalendar, seasonDate, summerOps, summerPassBuyers, weatherClosures } from "./weather";
 import { emptyLedger, type Activity, type ArchetypeId, type Guest, type Intent, type Needs, type SeasonKind, type SimState, type Skill, type SummerArchetypeId } from "./types";
 import { buildHikes, hikePoint, hikeWeight, type Hike } from "./hikeNav";
 import { bizInSeason, liftCarriesBikes, liftRunsIn } from "../season";
-import { trailKind } from "../trails";
+import { polyLength, samplePolyline, trailKind } from "../trails";
 
 export const NEEDS: NeedId[] = ["energy", "hunger", "warmth", "fun", "bathroom", "shopping"];
 /** Real-time ticks per second at each speed (1 tick = economy.tickSeconds of game time; 1x = 18 game seconds a second, a day in about 47 minutes). */
@@ -341,11 +341,11 @@ export class Sim {
     if (this.season() === "summer") {
       const A = eco.summer.arrivals;
       const lifts = [...this.world.lifts.values()].filter((l) => liftRunsIn(this.world.catalog.lift(l.def), "summer")).length;
-      const trails = [...this.world.trails.values()].filter((t) => trailKind(t) !== "ski").length;
+      const trails = this.trailDraw("summer", lifts);
       n = (A.base + A.perStar * s.rating + A.perLift * lifts + A.perTrail * trails + A.perLake * Math.min(2, c.lakes)) * A.mult;
     } else {
       const lifts = c.ski.lifts.size,
-        trails = [...this.world.trails.values()].filter((t) => trailKind(t) === "ski").length;
+        trails = this.trailDraw("winter", lifts);
       n = ar.base + ar.perStar * s.rating + (lifts ? ar.perLift * lifts + ar.perTrail * trails : ar.noSkiing);
     }
     n *= (1 + this.rng.range(-ar.jitter, ar.jitter)) * mult;
@@ -366,6 +366,35 @@ export class Sim {
       }
     pend.sort((a, b) => a[0] - b[0]);
     s.pending = pend;
+  }
+
+  /**
+   * How many trails' worth of visitors the trail network draws (M9.5, against trail spam). Only runs a lift leads to
+   * count (hiking trails always do); a run counts only for the ground no earlier run (by id) already covers, so
+   * stacked copies add nothing; a run shorter than arrivals.trailFullLength counts in proportion; and past
+   * trailSoftBase + trailSoftPerLift x lifts each extra trail adds less (square root). A normal resort (a handful of
+   * separate real runs per lift) counts every run about in full.
+   */
+  trailDraw(season: SeasonKind, lifts: number): number {
+    const ar = this.world.catalog.economy.arrivals;
+    const ski = this.caches().ski;
+    const served = servedTrails(ski);
+    const CELL = 8; // m: centreline cells for the "new ground" share
+    const covered = new Set<number>();
+    let x = 0;
+    for (const t of [...this.world.trails.values()].sort((a, b) => (a.id < b.id ? -1 : 1))) {
+      const k = trailKind(t);
+      if (season === "summer" ? k === "ski" : k !== "ski") continue;
+      if (k !== "hike" && !served.has(t.id)) continue;
+      const len = ski.trails.get(t.id)?.length ?? polyLength(t.points);
+      const own = new Set<number>();
+      for (const p of ski.trails.get(t.id)?.samples ?? samplePolyline(t.points, 2)) own.add(Math.floor(p.x / CELL) * 4096 + Math.floor(p.z / CELL));
+      let fresh = 0;
+      for (const c of own) if (!covered.has(c)) (fresh++, covered.add(c));
+      x += (own.size ? fresh / own.size : 0) * Math.min(1, len / ar.trailFullLength);
+    }
+    const soft = ar.trailSoftBase + ar.trailSoftPerLift * lifts;
+    return x <= soft ? x : soft + Math.sqrt(x - soft);
   }
 
   private endDay(): void {

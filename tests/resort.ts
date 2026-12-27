@@ -13,6 +13,9 @@ const line = (x: number, z0: number, z1: number, step = 10): P2[] => {
   for (let z = z0; z <= z1; z += step) out.push({ x, z });
   return out;
 };
+/** A run from a lift's top station (top.x, z0) that fans out to its own line at x. */
+const fan = (top: number, x: number, z0: number, z1: number): P2[] =>
+  x === top ? line(x, z0, z1) : [{ x: top + Math.sign(x - top) * 6, z: z0 }, ...line(x, z0 + 30, z1)];
 
 export type S = { w: World; h: History };
 export const run = (s: S, p: { cmd: unknown; issues: string[] }) => {
@@ -45,7 +48,7 @@ export function resort(seed = 4321, opts: { lifts?: boolean } = {}): S & { lx: n
     run(s, planLift(w, "quad", { x: lx, z: -30 }, { x: lx, z: -500 }));
     const ratings = ["green", "blue", "black"] as const;
     [-40, 0, 40].forEach((dx, i) => {
-      run(s, planTrail(w, line(lx + dx, -490, -40), { width: 20 }));
+      run(s, planTrail(w, fan(lx, lx + dx, -490, -40), { width: 20 }));
       const id = [...w.trails.keys()][i];
       run(s, planTrailSettings(w, id, { rating: ratings[i] }));
     });

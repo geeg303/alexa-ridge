@@ -15,6 +15,9 @@
     "perStar": 28,
     "perLift": 22,
     "perTrail": 6,
+    "trailFullLength": 150,
+    "trailSoftBase": 3,
+    "trailSoftPerLift": 5,
     "noSkiing": 8,
     "jitter": 0.2,
     "window": [
