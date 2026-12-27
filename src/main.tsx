@@ -15,13 +15,13 @@ import { World as WorldClass } from "./core/world";
 import { addStarterLake } from "./core/lake";
 import { saves } from "./game/storage";
 import { startingWorld, type Start } from "./game/boot";
-import { runPreview } from "./preview";
 import "./style.css";
 
 const problems = validateCatalog(catalog);
 if (problems.length) console.error("Catalog problems:\n" + problems.join("\n"));
 
-if (new URLSearchParams(location.search).get("preview") === "objects") runPreview();
+// ?preview=objects: the object catalog preview, a dev page loaded on demand (its own chunk)
+if (new URLSearchParams(location.search).get("preview") === "objects") void import("./preview").then((m) => m.runPreview());
 else boot();
 
 
