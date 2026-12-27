@@ -58,3 +58,35 @@ test("importing a crafted save with a bad trail doesn't crash the mountain view"
   // the warnings themselves are covered by tests/security.test.ts)
   expect(errors).toEqual([]);
 });
+
+// M9.5: an autosave this version can't load (here: one "from a newer version") is copied aside before the new game's
+// first autosave replaces it, and the player is told where it went.
+test("an autosave that can't be loaded is kept, and the player is told", async ({ page }) => {
+  await page.goto("/?fresh=1");
+  await page.waitForFunction(() => (window as any).__alexa?.game);
+  const raw = await page.evaluate((k) => {
+    const s = (window as any).__alexa.serialize();
+    s.version = 99;
+    s.money = 6_060_606;
+    const text = JSON.stringify(s);
+    localStorage.setItem(k, text);
+    return text;
+  }, AUTOSAVE);
+  await page.goto("/");
+  await page.waitForFunction(() => (window as any).__alexa?.game);
+  // the toast names the copy (it stays up 15 s; read it from the game state, not the DOM animation)
+  const toast = await page.waitForFunction(() => {
+    const t = (window as any).__alexa.game.state.toast as string | null;
+    return t && t.includes("couldn't be loaded") ? t : null;
+  });
+  const note = (await toast.jsonValue()) as string;
+  const kept = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("alexa-ridge:autosave-corrupt-")));
+  expect(kept.length).toBe(1);
+  expect(note).toContain(kept[0]);
+  expect(await page.evaluate((k) => localStorage.getItem(k), kept[0])).toBe(raw);
+  // the new game autosaves over the old key, but the copy is untouched
+  await page.evaluate(() => (window as any).__alexa.game.autosave());
+  expect(await page.evaluate((k) => localStorage.getItem(k), AUTOSAVE)).not.toBe(raw);
+  expect(await page.evaluate((k) => localStorage.getItem(k), kept[0])).toBe(raw);
+  await page.evaluate(() => localStorage.clear());
+});

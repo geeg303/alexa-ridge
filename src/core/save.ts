@@ -109,7 +109,9 @@ export function loadWorld(data: unknown, cat?: Catalog): LoadResult {
   world.money = s.money;
   // games started before the budget went up to $10M get the difference, so older saves can build big too
   if ((s.version ?? 1) < 4) world.money += START_MONEY - OLD_START_MONEY;
-  world.nextId = s.nextId;
+  // ids are <prefix><number> from one counter; a save whose counter is behind its own ids (hand-edited or crafted)
+  // would make the next new object reuse an id and replace an existing entry, so the counter is moved past them
+  world.nextId = Math.max(s.nextId, 1 + maxIdNumber(s));
   for (const l of s.lots ?? []) {
     const lot = world.lot(l.id);
     if (lot) {
@@ -132,8 +134,24 @@ export function loadWorld(data: unknown, cat?: Catalog): LoadResult {
   const liftIds = new Set(c.lifts.map((l) => l.id));
   for (const t of s.trails ?? []) world.trails.set(t.id, { ...t, points: t.points.map((p) => ({ ...p })) });
   for (const l of s.lifts ?? []) if (liftIds.has(l.def)) world.lifts.set(l.id, { ...l, base: { ...l.base }, top: { ...l.top }, towers: l.towers.map((t) => ({ ...t })) });
-  if (s.sim && typeof s.sim === "object" && Array.isArray(s.sim.guests)) world.sim = JSON.parse(JSON.stringify(s.sim));
+  if (s.sim && typeof s.sim === "object" && Array.isArray(s.sim.guests)) {
+    world.sim = JSON.parse(JSON.stringify(s.sim)) as SimState;
+    // the same for guest ids
+    world.sim.nextGuest = Math.max(world.sim.nextGuest, 1 + Math.max(-1, ...world.sim.guests.map((g) => g.id)));
+  }
   return { world, warnings };
+}
+
+/** The largest number at the end of any saved id (o12, t3, l7, r4, s9), -1 when there are none. */
+function maxIdNumber(s: SaveFile): number {
+  let max = -1;
+  const lists: ({ id: string }[] | undefined)[] = [s.openings, s.roofs, s.stairs, s.objects, s.trails, s.lifts];
+  for (const list of lists)
+    for (const e of list ?? []) {
+      const m = /(\d+)$/.exec(e.id);
+      if (m) max = Math.max(max, Number(m[1]));
+    }
+  return Number.isSafeInteger(max) ? max : -1;
 }
 
 /** A short description for the load menu. */

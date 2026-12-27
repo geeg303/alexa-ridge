@@ -527,10 +527,10 @@ export class Game {
       foundation: lot?.foundation ?? 0,
     });
   }
-  toast(msg: string): void {
+  toast(msg: string, ms = 2600): void {
     this.set({ toast: msg });
     clearTimeout(this.toastTimer);
-    this.toastTimer = window.setTimeout(() => this.set({ toast: null }), 2600);
+    this.toastTimer = window.setTimeout(() => this.set({ toast: null }), ms);
   }
 
   // ------------------------------------------------------------------ public actions (UI)
