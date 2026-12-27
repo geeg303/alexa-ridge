@@ -1,4 +1,5 @@
 // M4 panels: Businesses (lot and village), and the village bar with Paths and Outdoor (amenities on public land).
+import { pressable } from "./a11y";
 import { useMemo } from "preact/hooks";
 import { parseRef } from "../core/catalog";
 import { fairPrice, issueCounts, priceVerdict, type Business } from "../core/businesses";
@@ -106,11 +107,11 @@ function BusinessDetail({ game, b }: { game: Game; b: Business }) {
           <label>
             <span>Price per {d.price.unit}</span>
             <span class="row">
-              <button onClick={() => game.setBizSettings(b.key, { price: st.price - step })} data-testid="price-down">
+              <button onClick={() => game.setBizSettings(b.key, { price: st.price - step })} data-testid="price-down" aria-label="Lower the price">
                 −
               </button>
               <b data-testid="price">{money(st.price)}</b>
-              <button onClick={() => game.setBizSettings(b.key, { price: st.price + step })} data-testid="price-up">
+              <button onClick={() => game.setBizSettings(b.key, { price: st.price + step })} data-testid="price-up" aria-label="Raise the price">
                 +
               </button>
               <span class={"verdict " + verdict!.tone} title={`Guests expect about ${money(fairPrice(d, b.quality))} at this quality`}>
@@ -147,11 +148,11 @@ function BusinessDetail({ game, b }: { game: Game; b: Business }) {
                 return (
                   <span class="row">
                     <span class={"rl" + (n < need ? " short" : "")}>{r.name}</span>
-                    <button onClick={() => game.setBizSettings(b.key, { staff: { [role]: n - 1 } })} data-testid={`staff-${role}-down`}>
+                    <button onClick={() => game.setBizSettings(b.key, { staff: { [role]: n - 1 } })} data-testid={`staff-${role}-down`} aria-label={`One fewer ${r.name.toLowerCase()}`}>
                       −
                     </button>
                     <b data-testid={`staff-${role}`}>{n}</b>
-                    <button onClick={() => game.setBizSettings(b.key, { staff: { [role]: n + 1 } })} data-testid={`staff-${role}-up`}>
+                    <button onClick={() => game.setBizSettings(b.key, { staff: { [role]: n + 1 } })} data-testid={`staff-${role}-up`} aria-label={`One more ${r.name.toLowerCase()}`}>
                       +
                     </button>
                     <span class="muted">
@@ -231,13 +232,13 @@ function PathsPanel({ game, s }: { game: Game; s: UIState }) {
       </div>
       <div class="cards">
         {cat.paths.map((p) => (
-          <div class={"card" + (s.tool === "path" && s.item === p.id ? " on" : "")} onClick={() => game.setTool("path", p.id)} role="button" data-testid={`path-${p.id}`} title={p.desc ?? ""}>
+          <div class={"card" + (s.tool === "path" && s.item === p.id ? " on" : "")} {...pressable(() => game.setTool("path", p.id), s.tool === "path" && s.item === p.id)} data-testid={`path-${p.id}`} title={p.desc ?? ""}>
             <span class={"swatch pathsw " + p.pattern} style={{ background: `repeating-linear-gradient(45deg, ${p.color} 0 8px, ${p.alt} 8px 12px)`, borderColor: p.edge }} />
             <div class="t">{p.name}</div>
             <div class="s">{money(p.price)} / m²</div>
           </div>
         ))}
-        <div class={"card" + (s.tool === "path" && s.item === "erase" ? " on" : "")} onClick={() => game.setTool("path", "erase")} role="button" data-testid="path-erase">
+        <div class={"card" + (s.tool === "path" && s.item === "erase" ? " on" : "")} {...pressable(() => game.setTool("path", "erase"), s.tool === "path" && s.item === "erase")} data-testid="path-erase">
           <span class="swatch" style={{ background: "#e9edf1" }}>
             ✖
           </span>

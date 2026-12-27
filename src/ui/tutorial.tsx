@@ -112,7 +112,7 @@ export function Spotlight({ target }: { target?: string }) {
 /** A small button that opens the help card (put it in the top bar). */
 export function HelpButton({ onClick }: { onClick: () => void }) {
   return (
-    <button class="tut-help-btn" onClick={onClick} title="Controls and the tutorial" data-testid="help-toggle">
+    <button class="tut-help-btn" onClick={onClick} title="Controls and the tutorial" aria-label="Controls and the tutorial" data-testid="help-toggle">
       <b>?</b>
     </button>
   );
@@ -152,7 +152,7 @@ export function HelpCard({ onClose, onRestartTutorial }: { onClose: () => void; 
       <div class="tut-top">
         <h3 class="tut-title">Controls</h3>
         <div class="spacer" />
-        <button onClick={onClose} data-testid="help-close" title="Close">
+        <button onClick={onClose} data-testid="help-close" title="Close" aria-label="Close">
           ✕
         </button>
       </div>

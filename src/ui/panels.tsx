@@ -1,4 +1,5 @@
 // Lot-edit panels added in M3: Buy catalog, Blueprints, Room types; plus the Game menu (save/load/export/import/new).
+import { pressable } from "./a11y";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { parseRef } from "../core/catalog";
 import { FUNC_TAGS, ROOM_TAGS, type ObjectDef } from "../core/objectDefs";
@@ -92,7 +93,7 @@ export function BuyPanel({ game, s }: { game: Game; s: UIState }) {
               {heldDef.swatches.length > 1 && (
                 <span class="dots">
                   {heldDef.swatches.map((x, i) => (
-                    <span class={"dot" + (held.sw === i ? " on" : "")} style={{ background: x.a, borderColor: x.b ?? x.a }} title={x.name} onClick={() => game.recolorHeld(i)} />
+                    <span class={"dot" + (held.sw === i ? " on" : "")} style={{ background: x.a, borderColor: x.b ?? x.a }} title={x.name} {...pressable(() => game.recolorHeld(i), held.sw === i, x.name)} />
                   ))}
                 </span>
               )}
@@ -121,7 +122,7 @@ export function ObjCard({ game, def, on, sw }: { game: Game; def: ObjectDef; on:
   const ref = sw ? `${def.id}@${sw}` : def.id;
   const img = objectThumb(game.world.catalog, ref);
   return (
-    <div class={"card obj" + (on ? " on" : "")} onClick={() => game.setTool("buy", ref)} role="button" data-testid={`obj-${def.id}`} title={def.desc ?? def.name}>
+    <div class={"card obj" + (on ? " on" : "")} {...pressable(() => game.setTool("buy", ref), on)} data-testid={`obj-${def.id}`} title={def.desc ?? def.name}>
       {img ? <img src={img} alt="" width={64} height={64} /> : <span class="swatch" style={{ background: def.swatches[sw]?.a }} />}
       <div class="t">{def.name}</div>
       <div class="s">{money(def.price)}</div>
@@ -155,7 +156,7 @@ export function BlueprintPanel({ game, s }: { game: Game; s: UIState }) {
       cost = NaN;
     }
     return (
-      <div class={"card bp" + (s.tool === "blueprint" && s.item === bp.id ? " on" : "")} onClick={() => game.setTool("blueprint", bp.id)} role="button" data-testid={`bp-${bp.id}`}>
+      <div class={"card bp" + (s.tool === "blueprint" && s.item === bp.id ? " on" : "")} {...pressable(() => game.setTool("blueprint", bp.id), s.tool === "blueprint" && s.item === bp.id)} data-testid={`bp-${bp.id}`}>
         <div class="t">{bp.name}</div>
         <div class="s">
           {bp.w}×{bp.h} m · {Number.isNaN(cost) ? "can't build" : money(cost)}
@@ -165,6 +166,7 @@ export function BlueprintPanel({ game, s }: { game: Game; s: UIState }) {
           <button
             class="mini"
             title="Delete this blueprint"
+            aria-label={`Delete the blueprint ${bp.name}`}
             onClick={(e) => {
               e.stopPropagation();
               if (confirm(`Delete the blueprint "${bp.name}"?`)) game.deleteBlueprint(bp.id);

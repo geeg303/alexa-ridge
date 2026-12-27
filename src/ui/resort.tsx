@@ -558,7 +558,7 @@ export function GuestInspector({ guest: g, names, onClose, actx }: { guest: Gues
             </span>
           </div>
         </div>
-        <button class="close" onClick={onClose} title="Close" data-testid="guest-inspector-close">
+        <button class="close" onClick={onClose} title="Close" aria-label="Close" data-testid="guest-inspector-close">
           ✕
         </button>
       </div>

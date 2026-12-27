@@ -1,6 +1,7 @@
 // M7 reports & operations UI: the weather badge (clock bar), the operations panel, the mountain conditions board, the
 // Reports tab for the Resort panel, the end-of-season report card and alert toasts. Purely presentational: everything is
 // derived from props and robust to older saves that lack the optional M7 SimState fields.
+import { pressable } from "./a11y";
 import { useState } from "preact/hooks";
 import type { WeatherData } from "../core/catalog";
 import type { Alert, DayLedger, LiftOps, Ops, Season, SeasonKind, SeasonReport, SimState, TrailSnow, TrailWet, WeatherDay, WeatherKind } from "../core/sim/types";
@@ -121,10 +122,9 @@ export function WeatherBadge({
   return (
     <span
       class={"rp-weather" + (pinned ? " pinned" : "") + (rough ? " storm" : "") + (summer ? " summer" : "")}
-      onClick={() => setPinned(!pinned)}
+      {...pressable(() => setPinned(!pinned), pinned)}
       title={`${k.name}, high ${tempText(weather.tempHigh)}C, wind ${Math.round(weather.wind)} km/h`}
       data-testid="weather-badge"
-      role="button"
     >
       <span class="ic">{k.icon}</span>
       <b class="tp">{tempText(weather.tempHigh)}</b>
@@ -285,7 +285,7 @@ export function OpsPanel({
           🎟️ Season pass <small class="rp-only">Winter</small>
         </h4>
         <div class="rp-pass">
-          <button onClick={() => setPrice(price - 50)} disabled={price <= sp.min} data-testid="ops-pass-dec" title="-$50">
+          <button onClick={() => setPrice(price - 50)} disabled={price <= sp.min} data-testid="ops-pass-dec" title="-$50" aria-label="Lower the pass price by $50">
             −
           </button>
           <label>
@@ -304,7 +304,7 @@ export function OpsPanel({
               data-testid="ops-pass"
             />
           </label>
-          <button onClick={() => setPrice(price + 50)} disabled={price >= sp.max} data-testid="ops-pass-inc" title="+$50">
+          <button onClick={() => setPrice(price + 50)} disabled={price >= sp.max} data-testid="ops-pass-inc" title="+$50" aria-label="Raise the pass price by $50">
             +
           </button>
           <span class={"verdict " + verdict}>{verdict === "bad" ? "pricey" : verdict === "good" ? "a bargain" : "fair"}</span>
@@ -330,7 +330,7 @@ function PriceBox({ value, min, max, step, onSet, testid, title }: { value: numb
   };
   return (
     <div class="rp-pass rp-price" title={title}>
-      <button onClick={() => set(value - step)} disabled={value <= min} data-testid={`${testid}-dec`} title={`-$${step}`}>
+      <button onClick={() => set(value - step)} disabled={value <= min} data-testid={`${testid}-dec`} title={`-$${step}`} aria-label={`Lower by $${step}`}>
         −
       </button>
       <label>
@@ -349,7 +349,7 @@ function PriceBox({ value, min, max, step, onSet, testid, title }: { value: numb
           data-testid={testid}
         />
       </label>
-      <button onClick={() => set(value + step)} disabled={value >= max} data-testid={`${testid}-inc`} title={`+$${step}`}>
+      <button onClick={() => set(value + step)} disabled={value >= max} data-testid={`${testid}-inc`} title={`+$${step}`} aria-label={`Raise by $${step}`}>
         +
       </button>
     </div>
@@ -1127,7 +1127,7 @@ export function AlertsToast({ alerts, onDismiss }: { alerts: Alert[]; onDismiss?
             <span class="tx">{a.text}</span>
             <span class="tm">{clockText(a.t % 1440)}</span>
             {i === 0 && onDismiss && (
-              <button class="x" onClick={onDismiss} title="Dismiss" data-testid="alert-toast-close">
+              <button class="x" onClick={onDismiss} title="Dismiss" aria-label="Dismiss" data-testid="alert-toast-close">
                 ✕
               </button>
             )}

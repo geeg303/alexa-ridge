@@ -1,3 +1,4 @@
+import { pressable } from "./a11y";
 import { useEffect, useState } from "preact/hooks";
 import { FOUNDATION_HEIGHTS } from "../core/build2";
 import { floorSwatches, parseRef, type Swatch as Sw } from "../core/catalog";
@@ -99,13 +100,13 @@ export function App({ game }: { game: Game }) {
         <div class="spacer" />
         {s.mode === "lot" && (
           <div class="levels" title="Change level (Page Up / Page Down)">
-            <button onClick={() => game.setLevel(s.level - 1)} disabled={s.level <= MIN_LEVEL} data-testid="level-down">
+            <button onClick={() => game.setLevel(s.level - 1)} disabled={s.level <= MIN_LEVEL} data-testid="level-down" aria-label="Level down" title="Level down">
               ▼
             </button>
             <span class="lvl" data-testid="level">
               {levelName(s.level)}
             </span>
-            <button onClick={() => game.setLevel(s.level + 1)} disabled={s.level >= MAX_LEVEL} data-testid="level-up">
+            <button onClick={() => game.setLevel(s.level + 1)} disabled={s.level >= MAX_LEVEL} data-testid="level-up" aria-label="Level up" title="Level up">
               ▲
             </button>
           </div>
@@ -116,10 +117,10 @@ export function App({ game }: { game: Game }) {
         <button title="Redo (Ctrl+Y)" disabled={!s.canRedo} onClick={() => game.redo()} data-testid="redo">
           ↷ Redo
         </button>
-        <button title="Rotate left (Q)" onClick={() => game.rotate(-1)}>
+        <button title="Rotate left (Q)" aria-label="Rotate left" onClick={() => game.rotate(-1)}>
           ⟲
         </button>
-        <button title="Rotate right (E)" onClick={() => game.rotate(1)}>
+        <button title="Rotate right (E)" aria-label="Rotate right" onClick={() => game.rotate(1)}>
           ⟳
         </button>
         {s.mode === "lot" && (
@@ -349,7 +350,7 @@ function SwatchCard(p: { game: Game; s: UIState; id: string; title: string; sub:
   const sel = on ? cur!.sw : 0;
   const sw = p.swatches[Math.min(sel, p.swatches.length - 1)];
   return (
-    <div class={"card" + (on ? " on" : "")} onClick={() => p.game.setItem(p.game.withSwatch(p.id, on ? sel : 0))} data-testid={`item-${p.id}`} role="button">
+    <div class={"card" + (on ? " on" : "")} {...pressable(() => p.game.setItem(p.game.withSwatch(p.id, on ? sel : 0)), on)} data-testid={`item-${p.id}`}>
       <div class="sw">
         <Swatch c={sw.color} />
         {p.pair !== false && <Swatch c={sw.alt} />}

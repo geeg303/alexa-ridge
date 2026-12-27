@@ -1484,8 +1484,11 @@ export class Game {
       { passive: false },
     );
     window.addEventListener("keydown", (e) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "SELECT") return;
+      const el = e.target as HTMLElement | null;
+      const tag = el?.tagName;
+      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || el?.isContentEditable) return;
+      // Enter/Space on a focused button presses that button (not "pause")
+      if ((e.key === " " || e.key === "Enter") && (tag === "BUTTON" || el?.getAttribute?.("role") === "button")) return;
       const k = e.key.toLowerCase();
       if ((e.ctrlKey || e.metaKey) && k === "z") {
         e.preventDefault();

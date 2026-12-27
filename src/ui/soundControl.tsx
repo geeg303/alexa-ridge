@@ -36,6 +36,7 @@ export function SoundControl({ sound }: { sound: Sound }) {
       <button
         class={"snd-pill" + (silent ? " off" : "") + (open ? " on" : "")}
         data-testid="sound-toggle"
+        aria-label={silent ? "Sound (off)" : "Sound"}
         title={silent ? "Sound is off" : "Sound"}
         aria-expanded={open}
         onClick={() => {

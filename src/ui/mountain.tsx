@@ -1,4 +1,5 @@
 // M5 panel: the mountain bar (Trails, Lifts, Network) shown in Mountain view.
+import { pressable } from "./a11y";
 import type { LiftDef } from "../core/catalog";
 import { seasonOf } from "../core/season";
 import { ratingName, trailKind, type BikeFeature, type TrailKind } from "../core/trails";
@@ -331,7 +332,7 @@ function LiftsPanel({ game, s }: { game: Game; s: UIState }) {
 
 function LiftCard({ game, d, on }: { game: Game; d: LiftDef; on: boolean }) {
   return (
-    <div class={"card lift" + (on ? " on" : "")} onClick={() => game.setTool("lift", d.id)} role="button" data-testid={`liftdef-${d.id}`} title={d.desc}>
+    <div class={"card lift" + (on ? " on" : "")} {...pressable(() => game.setTool("lift", d.id), on)} data-testid={`liftdef-${d.id}`} title={d.desc}>
       <span class="swatch" style={{ background: d.colors.carrier, borderColor: d.colors.station }}>
         {d.kind === "carpet" ? "▬" : d.kind === "surface" ? "T" : d.kind === "gondola" ? "▣" : d.seats}
       </span>
