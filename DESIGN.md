@@ -2,7 +2,7 @@
 
 Title: **Alexa Ridge** (named for Gianna's wife Alexa); the player's resort is "Alexa Ridge" and its base village "Alexa Ridge Village". This is an original ski-resort tycoon and village builder. The mountain and the base village are both player-built, and the building mode, modeled on the Build and Buy modes of The Sims 2, is the heart of the game. No real resort names, trademarks or copied assets are used: everything is original and generated as low-poly geometry in code.
 
-Status: **M9 complete (tag `m9`). M10 (village expansion, section 16) is planned and waiting for Gianna's go-ahead.**
+Status: **M9 complete (tag `m9`), plus the M9.5 hardening and balance pass (tag `m9.5`). M10 (village expansion, section 16) is planned and waiting for Gianna's go-ahead.**
 
 ---
 
@@ -32,7 +32,7 @@ Status: **M9 complete (tag `m9`). M10 (village expansion, section 16) is planned
 | State | Plain TS world model + command pattern | Undo/redo, save/load and testing all fall out of it |
 | Tests | Vitest (core logic), Playwright (smoke) | As requested |
 | Save | `localStorage` (autosave + 3 slots) + JSON export/import | As requested; versioned with migrations |
-| Lint/format | ESLint + Prettier | Consistency |
+| Lint/format | `tsc --strict` only; no ESLint or Prettier is installed (code is formatted Prettier-style by hand, 160 columns) | The core-purity rule below is checked by a unit test instead |
 
 No external asset downloads. Every mesh is built from data "model recipes" (section 5.6).
 
@@ -42,28 +42,25 @@ No external asset downloads. Every mesh is built from data "model recipes" (sect
 
 ```
 src/
-  core/        # PURE TS: no three.js, no DOM. Fully unit-tested.
-    math/        grid coords, geometry, seeded RNG
-    world/       World state: terrain, lots, levels, walls, floors, openings, roofs, objects, paths
-    commands/    Every edit is a Command {apply, revert, cost}: undo/redo + cost preview
-    build/       wall graph, room detection, roof generation, validation
-    catalog/     loads + validates data files (schema-checked at startup and in tests)
-    business/    derives business type from rooms/objects; prices, hours, staff
-    mountain/    trails, auto difficulty rating, lifts, snow
-    sim/         clock, weather, guests (needs, decisions), pathfinding, economy ledger
-    save/        serialize / deserialize / migrations
-  render/      # three.js: reads World, never mutates it
-    terrain/  buildings/ (chunked mesh builders)  objects/ (instancing)  guests/  overlays/  camera/
-  ui/          # Preact: top bar, mode switcher, catalog, info panels, reports
-  tools/       # input → tool → Command (wall tool, room tool, place object, etc.)
+  core/        # PURE TS: no three.js, no DOM. Fully unit-tested. One flat folder of modules:
+               #   world.ts, commands.ts, plan.ts / build2.ts (walls, floors, openings, stairs, roofs), objects.ts,
+               #   rooms.ts / roomTypes.ts / businesses.ts, terrain.ts, mountain.ts, trails.ts, lifts.ts, skiNetwork.ts,
+               #   lake.ts, season.ts, catalog.ts (loads + validates data/), blueprints.ts, save.ts + saveCheck.ts, rng.ts
+    sim/         clock, weather, guests (needs, decisions), nav (flow fields), ski graph, hiking, economy ledger
+  render/      # three.js: reads World, never mutates it (lot meshes, objects, roofs, mountain, guests, overlays, camera)
+  ui/          # Preact: top bar, catalogs, info panels, resort/reports, tutorial, sound control
+  game/        # engine.ts: the Game (input, tools -> Commands, camera, sim loop, autosave, UI state); storage.ts, boot.ts
+  audio/       # sound.ts: synthesized effects, ambience and music (Web Audio)
+  dev/         # demo, summer and reference scenes shared by tests, e2e and ?bench=1
 data/          # ALL content: coverings, doors, windows, roofs, objects, lifts, businesses, room types, starter buildings
 tests/  e2e/
 ```
+A separate `tools/` layer (input -> tool -> Command) is planned (it lives in `game/engine.ts` today); see M10.
 
 **Rules**
-- `core/` never imports `render/` or `ui/`; this is enforced by an ESLint import rule.
+- `core/` never imports `render/`, `ui/`, `game/`, `audio/`, three.js or Preact, and never touches the DOM; a unit test enforces it (`tests/m9_5.test.ts`).
 - The renderer keeps a "dirty set" from the world's change events and rebuilds only the affected chunk meshes.
-- The sim runs on a fixed tick (10 ticks per game-minute at 1× speed). Speeds are pause, 1×, 3× and 10×.
+- The sim runs on a fixed tick of 6 game seconds (`economy.json` `tickSeconds`; 3 ticks a real second at 1×). Speeds are pause, 1×, 3×, 10× and fast-forward (as many ticks as fit in a frame).
 
 ---
 
@@ -290,12 +287,12 @@ Each business has a price level (or explicit prices for tickets and rooms), open
 - **Archetypes:** family, beginner, intermediate, expert, luxury, budget.
 - **Attributes:** skill, budget, lodging (a booked room, or a day visitor) and needs (energy, hunger, warmth, fun, bathroom, shopping), each 0–100 and decaying at rates that depend on activity.
 - **Decisions:** a utility AI scores candidate actions (ski a trail at my level, eat at a nearby restaurant, warm up at a lodge, shop, go to my room, leave). Scores weigh need urgency, quality, price vs. budget, and travel and queue time.
-- **Pathfinding:** hierarchical A*.
-  - **Village:** coarse A* on the tile grid (paths preferred; snow and deep snow slow).
-  - **Inside buildings:** per-level triangle grid, with door and stair nav links.
-  - **Mountain:** Dijkstra on the trail/lift graph.
-  - **Caching:** paths are cached per (from-zone, to-zone) and invalidated by build edits.
-- **Rendering:** guests are instanced capsule-and-ski figures with skill-colored jackets. Up to about 500 are rendered and the rest are simulated statistically, using a level-of-detail scheme that runs off-screen guests at a coarser time step.
+- **Pathfinding:** cached flow fields (as built; not hierarchical A*).
+  - **Village and buildings:** one nav graph over the village tiles (ground level, inside and out) plus the floor tiles of the other levels, joined by doors and stairs (walls, fences and furniture block; paths are fastest, deep snow slowest). Each goal gets a Dijkstra distance field over the whole graph (`sim/nav.ts`), stored compactly and kept in an LRU cache; guests step to the neighbour closer to the goal.
+  - **Mountain:** the trail/lift graph (`sim/skiNav.ts`): weighted choices of lift, run and branch at each node; hiking trails in `sim/hikeNav.ts`.
+  - **Caching:** the nav graph, fields, places and ski graph are rebuilt from the world's version counters after build edits.
+- **Arrival volume (M9.5):** the trail part of the daily volume counts only runs a lift leads to, and each run only for ground no other run already covers; runs under 150 m count in part, and past 3 + 5 per lift each further run adds a square root. Stacking many short or unconnected runs no longer buys guests.
+- **Rendering:** guests are instanced capsule-and-ski figures with skill-colored jackets. Every guest is simulated individually; there is no statistical level of detail. Instead the number of day visitors is capped at `maxGuests` (700, `data/economy.json`).
 
 ### 10.3 Satisfaction and rating
 Each guest's satisfaction is a running score built from met needs, quality, price fairness, crowding and queue time. The resort rating (0–5 stars) is an exponential moving average of departing guests' satisfaction, plus snow, terrain variety and village appeal. The rating drives future demand.
@@ -341,6 +338,7 @@ Each milestone ends running, with tests passing and a commit, plus a short summa
 | **M7** | Weather, seasons, breakdowns, avalanche control, reports, overlays | A full season plays out with reports |
 | **M8** | Polish: sound (procedural WebAudio), tutorial, balancing, content expansion, performance pass | Content targets met, 60 fps target on reference scene |
 | **M9** | Summer season (section 15): a year calendar, summer weather, green terrain, hiking and bike trails, summer lifts, a lake, summer guests, businesses and content, summer reports | A full year (winter, then summer) plays out with both report cards; guests hike, bike and use the lake; deterministic year test with seed |
+| **M9.5** | Hardening and balance (from the Dec 26 review): arrivals from served, distinct trails; unreadable autosaves kept aside; id counters reconciled on load; save size/range limits; three.js chunk; keyboard-accessible catalogs; doc sync and a core-purity test | Trail spam test (40 stacked unconnected runs add no guests), autosave set-aside unit + browser tests, keyboard browser test |
 | **M10** | Village expansion (section 16): staff housing and morale, 8 lodging types with room classes, 11 food and bar types with menus, meal times, terraces, evenings and noise, build-tool gaps (dormers, roof valleys, elevators, glass, lot merging, copy/paste, rename), 120 objects and 13 starters | Every new starter detected cleanly; staff, lodging and menus change the money in a deterministic season test; Staff and Lodging tabs work in the browser |
 
 ---
@@ -360,7 +358,7 @@ The resort opens a second season each year. Everything built for winter stays; s
 ### 15.1 Calendar
 - A year is: **winter** (Dec 1, 120 days, as now) → spring shoulder (closed, skipped) → **summer** (Jun 15 to Sep 15, 93 days) → fall shoulder (closed, skipped).
 - The clock bar shows the date, the season (Winter 2 / Summer 2) and the weather. Each season ends with its own report card and a pause, as winter does today. The skipped shoulders charge a reduced upkeep (buildings 25%, lifts 10%) in one lump on the report card, so off-seasons still cost something.
-- Season dates and lengths live in `data/seasons.json` (replacing `season` in weather.json; old saves read the old field).
+- Season dates and lengths live in `data/weather.json`: `season` (winter) and `summer.season`. (There is no separate `seasons.json`.)
 - Lift condition recovers part-way over each shoulder (off-season maintenance), scaled by the maintenance setting.
 
 ### 15.2 Summer weather

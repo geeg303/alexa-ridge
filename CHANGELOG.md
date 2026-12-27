@@ -1,5 +1,17 @@
 # Changelog
 
+## M9.5: Hardening and balance (tag `m9.5`)
+Fixes from the Dec 26 code review, before M10.
+- **Trail spam no longer buys guests.** Daily arrivals used to grow with the raw number of trails, so 40 short, stacked runs nobody could reach more than doubled the guests and income. Now only runs a lift leads to count, each only for ground no other run already covers, runs under 150 m count in part, and past 3 + 5 runs per lift each extra one adds less. Normal resorts are unchanged: every separate real run still counts in full.
+- **The demo resort's green and black runs now start at the chair's top station.** They used to start 40 m away and nobody could ski them.
+- **An autosave that can't be loaded is kept, not replaced.** If the autosave is damaged or from a newer version of the game (e.g. after checking out an older tag), it is copied to `alexa-ridge:autosave-corrupt-<time>` before the new game's first autosave, and a message says so. If the browser has no room for the copy, autosaving stays off for that visit instead. A save picked in the menu that fails to load now falls back to your autosave instead of a new game.
+- **Saved id counters can't collide:** a save whose id counter is behind its own ids (hand-edited or crafted) gets the counter moved past them on load, for objects, trails, lifts, roofs, stairs, openings and guests.
+- **Save files have size and range limits:** far-too-long lists (e.g. 1M trail points or guests), out-of-map coordinates, impossible levels, negative or huge prices, unknown wall kinds and broken lift queues are skipped instead of hanging the tab.
+- **Faster first load:** three.js ships as its own chunk (cached across releases), and the object preview page loads only when opened.
+- **Keyboard and screen readers:** catalog cards (objects, blueprints, paths, lifts, colours) and the weather badge can be reached with Tab and pressed with Enter or Space, and report whether they're selected; a gold focus ring shows where you are; icon-only buttons (level, rotate, +/−, close, sound, help) have names. Space on a focused button presses it instead of pausing. Reduced-motion settings now stop every animation.
+- **Docs match the code:** DESIGN.md now describes the flow-field pathfinding, the 700-guest cap, the real folder layout, the season data in weather.json and the lack of ESLint; a unit test checks that `src/core` imports nothing from the game, UI, renderer, three.js or Preact.
+- Tests: 260 unit tests (19 new in `tests/m9_5.test.ts`: trail spam, served runs, autosave set-aside, id counters, save limits, core purity) and 15 browser tests (new: an unreadable autosave is kept and announced; catalog cards by keyboard and named buttons).
+
 ## Security fixes (Dec 25)
 A security review of the repo (static, read-only) found four low-risk issues. All four are fixed:
 - **Crafted save files can't break the game any more.** Every save (an imported file, the autosave, the save slot) is now checked entry by entry before it's used (`src/core/saveCheck.ts`). A trail without a proper name or points, a wall with missing corners, a broken business setting and so on is skipped with a warning ("Loaded, but 2 item(s) were skipped"), damaged guest/day data starts a fresh day, and a file whose core fields are broken is refused. Before, a file with a numeric trail name crashed the mountain view and the crash was then kept in the autosave. Normal saves load exactly as before.

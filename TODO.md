@@ -6,7 +6,7 @@
 - Doors don't yet check that there's floor on both sides. Validation warnings come in M4.
 - Selling refunds 100%. Depreciation comes with the economy in M6.
 - Undo/redo history is lost on reload (the world itself is saved).
-- The JS bundle is 610 KB (160 KB gzipped), mostly three.js. Code-splitting can wait until there is more content.
+- ~~The JS bundle is 610 KB~~: by M9 it was one 1,574 KB chunk (398 KB gzipped). Since M9.5 three.js is its own chunk (556 KB, 137 KB gzipped) and the app chunk is about 1,020 KB (263 KB gzipped), mostly content data needed at startup. Lazy-loading the reports UI and sound engine was left for later: both are used from the first frame (weather badge, alerts, the sound unlock).
 
 ## Known issues (M2)
 - Roofs are rectangles. L-shaped buildings get one section per rectangle from Auto-roof, and the joins between sections aren't merged into valleys.
@@ -69,6 +69,13 @@
 - Starter buildings don't put furniture outside (bike racks, deck chairs); place those yourself.
 - Fountains and string lights look the same in both seasons.
 - Summer balance is first-pass: the demo resort makes about $460k over a summer against about $1M in winter, and its small beach gets very crowded.
+
+## Known issues (M9.5)
+- Pass holders are added on top of the day-visitor cap, so on a busy day the hill can go a little over `maxGuests` (700).
+- The Load menu describes the save slot before checking it; a damaged slot can break the menu render.
+- Older autosaves set aside as `alexa-ridge:autosave-corrupt-<time>` can only be reached through the browser's dev tools (Application → Local Storage); there's no in-game list yet. The newest three are kept.
+- User blueprints in localStorage aren't shape-checked yet (needed before M10 puts them in exported saves).
+- Selling still refunds 100%, and money has no consequence below zero beyond the credit freeze.
 
 ## Next
 - M10: village expansion (DESIGN.md section 16): staff housing, lodging, restaurants and bars, building tools.
